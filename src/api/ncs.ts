@@ -328,7 +328,8 @@ async function fetchClassificationAllPages(
     base: string,
     key: string,
     path: string,
-    params: Record<string, string>
+    params: Record<string, string>,
+    timeoutMs = 4500
 ): Promise<Record<string, unknown>[]> {
     const out: Record<string, unknown>[] = [];
     let pageNo = 1;
@@ -337,7 +338,7 @@ async function fetchClassificationAllPages(
         const q = new URLSearchParams({ serviceKey: key, type: 'json', pageNo: String(pageNo), numOfRows: String(perPage), ...params });
         const url = `${base}/${path}?${q.toString()}`;
         console.log(`[NCS_API_REQ] ${path} ${JSON.stringify(params)}`);
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
         if (!res.ok) {
             console.error(`[NCS_API_ERR] HTTP ${res.status} for ${path}`);
             break;
@@ -507,10 +508,12 @@ async function fetchNcsUnitsByJob(
 async function fetchNcsUnitElements(
     apiKey: string,
     ncsClCd: string,
-    baseUrl?: string
+    baseUrl?: string,
+    options?: { fastOnly?: boolean }
 ): Promise<{ code: string; name: string }[]> {
     const key = decodeServiceKey(apiKey);
     const base = (baseUrl || NCS_CLASSIFICATION_API_BASE_DEFAULT).replace(/\/$/, '');
+    const fastOnly = Boolean(options?.fastOnly);
 
     // Helper to map response
     const mapItems = (list: any[]) => list.map(r => ({
@@ -520,45 +523,50 @@ async function fetchNcsUnitElements(
 
     const baseCode = ncsClCd.split('_')[0];
 
-    // 1. Try hrdkapi with multiple operation names and param formats
-    const ops = ['getNcsCompeUnitElemList', 'NCS006'];
-    const codes = [ncsClCd, baseCode];
-    const paramNames = ['ncsClCd', 'NCS_CL_CD', 'COMPE_UNIT_CD'];
+    // 1. Try hrdkapi with NCS006 first (standard classification endpoint), avoiding 6 wasted calls per unit
+    const ops = fastOnly ? ['NCS006'] : ['NCS006', 'getNcsCompeUnitElemList'];
+    const codes = fastOnly || ncsClCd === baseCode ? [ncsClCd] : [ncsClCd, baseCode];
+    const paramNames = fastOnly ? ['NCS_CL_CD', 'ncsClCd'] : ['NCS_CL_CD', 'ncsClCd', 'COMPE_UNIT_CD'];
 
     for (const op of ops) {
         for (const code of codes) {
             for (const pName of paramNames) {
                 try {
-                    const list = await fetchClassificationAllPages(base, key, op, { [pName]: code });
+                    const list = await fetchClassificationAllPages(base, key, op, { [pName]: code }, fastOnly ? 3000 : 4500);
                     if (list.length > 0) {
-                        console.log(`[ELEMENTS] Found ${list.length} via ${op}(${pName}=${code})`);
-                        return mapItems(list);
+                        const mapped = mapItems(list);
+                        if (mapped.length > 0) {
+                            console.log(`[ELEMENTS] Found ${mapped.length} via ${op}(${pName}=${code})`);
+                            return mapped;
+                        }
                     }
                 } catch (e) { /* silent try next */ }
             }
         }
     }
 
-    // 2. Try ODCloud (uddi:d8120558-7644-44ee-aa67-8fa879a80247) 
-    try {
-        const uddi = 'd8120558-7644-44ee-aa67-8fa879a80247';
-        const q = new URLSearchParams({
-            page: '1', perPage: '100', serviceKey: key, returnType: 'json',
-            'cond[NCS_CL_CD::EQ]': baseCode
-        });
-        const url = `https://api.odcloud.kr/api/15083321/v1/uddi:${uddi}?${q.toString()}`;
-        const res = await fetch(url);
-        if (res.ok) {
-            const json = await res.json() as any;
-            if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-                console.log(`[ELEMENTS] Found ${json.data.length} via ODCloud for ${baseCode}`);
-                return json.data.map((r: any) => ({
-                    code: r.COMPE_UNIT_ELEM_CD || r.NCS_CL_ELEM_CD || r.COMPE_ELEM_CD || r.code,
-                    name: r.COMPE_UNIT_ELEM_NAME || r.NCS_CL_ELEM_CDNM || r.COMPE_ELEM_NAME || r.name
-                })).filter((e: any) => e.code && e.name);
+    // 2. Try ODCloud (uddi:d8120558-7644-44ee-aa67-8fa879a80247) - skip in fastOnly bulk mode to save subrequests
+    if (!fastOnly) {
+        try {
+            const uddi = 'd8120558-7644-44ee-aa67-8fa879a80247';
+            const q = new URLSearchParams({
+                page: '1', perPage: '100', serviceKey: key, returnType: 'json',
+                'cond[NCS_CL_CD::EQ]': baseCode
+            });
+            const url = `https://api.odcloud.kr/api/15083321/v1/uddi:${uddi}?${q.toString()}`;
+            const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+            if (res.ok) {
+                const json = await res.json() as any;
+                if (json.data && Array.isArray(json.data) && json.data.length > 0) {
+                    console.log(`[ELEMENTS] Found ${json.data.length} via ODCloud for ${baseCode}`);
+                    return json.data.map((r: any) => ({
+                        code: r.COMPE_UNIT_ELEM_CD || r.NCS_CL_ELEM_CD || r.COMPE_ELEM_CD || r.code,
+                        name: r.COMPE_UNIT_ELEM_NAME || r.NCS_CL_ELEM_CDNM || r.COMPE_ELEM_NAME || r.name
+                    })).filter((e: any) => e.code && e.name);
+                }
             }
-        }
-    } catch (e) { console.error('[ELEMENTS] ODCloud fallback failed', e); }
+        } catch (e) { console.error('[ELEMENTS] ODCloud fallback failed', e); }
+    }
 
     // 3. Fallback to static data (Last Resort)
     const candidates = [ncsClCd, baseCode];
@@ -3107,7 +3115,7 @@ app.delete('/approved/registrations/:id', authMiddleware, requireAdmin, async (c
 app.get('/approved/registrations/find-by-course/:courseId', authMiddleware, requireAdmin, async (c) => {
     try {
         const courseId = c.req.param('courseId');
-        const row = await c.env.DB.prepare('SELECT id FROM ncs_approved_registrations WHERE approved_course_id = ?').bind(courseId).first<{ id: number }>();
+        const row = await c.env.DB.prepare('SELECT id FROM ncs_approved_registrations WHERE approved_course_id = ? ORDER BY id DESC LIMIT 1').bind(courseId).first<{ id: number }>();
         if (!row) return c.json({ success: true, data: null });
         return c.json({ success: true, data: { id: row.id } });
     } catch (e) {
@@ -3199,12 +3207,42 @@ app.get('/approved/registrations/:id/training-system', authMiddleware, requireAd
         }
 
         const levels: { 6: { name: string; code?: string; jobNames?: string[]; elements?: { code: string; name: string }[] }[]; 5: { name: string; code?: string; jobNames?: string[]; elements?: { code: string; name: string }[] }[]; 4: { name: string; code?: string; jobNames?: string[]; elements?: { code: string; name: string }[] }[]; 3: { name: string; code?: string; jobNames?: string[]; elements?: { code: string; name: string }[] }[]; 2: { name: string; code?: string; jobNames?: string[]; elements?: { code: string; name: string }[] }[] } = { 6: [], 5: [], 4: [], 3: [], 2: [] };
-        // Map code -> item reference to allow updating jobNames
+        // Map code -> shared item reference across levels and elementsFlat
         const codeMap = new Map<string, { name: string; code?: string; jobNames: string[]; elements?: { code: string; name: string }[] }>();
         let basicAbility: { name: string; code?: string }[] = [];
-        const elementsFlat: { name: string; code?: string; jobNames?: string[]; elements?: { code: string; name: string }[] }[] = [];
+        const elementsFlat: { name: string; code?: string; jobNames: string[]; elements?: { code: string; name: string }[] }[] = [];
 
-        for (const job of mainJobs) {
+        const forceRefresh = c.req.query('refresh') === '1';
+        const apiKey = (c.env.NCS_API_KEY || '').trim();
+        const classificationBase = (c.env as { NCS_CLASSIFICATION_API_BASE?: string }).NCS_CLASSIFICATION_API_BASE?.trim();
+        // Cloudflare Workers 50-subrequest 제한 및 타임아웃 방지를 위한 외부 API 호출 예산
+        let subrequestBudgetUsed = 0;
+        const MAX_SUBREQUEST_BUDGET = 22;
+        const unitIdByCode = new Map<string, number>();
+
+        const parseElementsJson = (raw?: string | null): { code: string; name: string }[] => {
+            if (!raw || typeof raw !== 'string') return [];
+            try {
+                const parsed = JSON.parse(raw);
+                if (!Array.isArray(parsed)) return [];
+                return parsed
+                    .map((e: any, idx: number) => {
+                        if (typeof e === 'string') return { code: `EL_${idx + 1}`, name: e.trim() };
+                        if (e && typeof e === 'object') {
+                            const code = String(e.code || e.elemCode || '').trim();
+                            const name = String(e.name || e.elemName || '').trim();
+                            if (code || name) return { code: code || name, name: name || code };
+                        }
+                        return null;
+                    })
+                    .filter((x): x is { code: string; name: string } => Boolean(x && x.name));
+            } catch {
+                return [];
+            }
+        };
+
+        for (let jobIdx = 0; jobIdx < mainJobs.length; jobIdx++) {
+            const job = mainJobs[jobIdx];
             const jobCode = (job.code || '').replace(/\s/g, '');
             const jobCode8 = jobCode.length >= 8 ? jobCode.slice(0, 8) : jobCode;
             const jobName = (job.name || '').trim();
@@ -3226,233 +3264,154 @@ app.get('/approved/registrations/:id/training-system', authMiddleware, requireAd
                 targetCode = nameToCode[normalized] || '';
             }
 
+            const effectiveCode8 = jobCode8 || targetCode;
             let foundAny = false;
 
-            // Helper to add/update item
+            const lookupStaticFallbackElements = (code: string, name: string): { code: string; name: string }[] | undefined => {
+                if (code) {
+                    const baseCode = code.split('_')[0];
+                    if (FALLBACK_ELEMENTS[code]?.length) return FALLBACK_ELEMENTS[code];
+                    if (FALLBACK_ELEMENTS[baseCode]?.length) return FALLBACK_ELEMENTS[baseCode];
+                }
+                if (targetCode && FALLBACK_NCS_UNITS[targetCode]) {
+                    const baseCode = code ? code.split('_')[0] : '';
+                    const fbItem = FALLBACK_NCS_UNITS[targetCode].find(
+                        (f) => f.code === code || (baseCode && f.code.split('_')[0] === baseCode) || f.name === name
+                    );
+                    if (fbItem?.elements?.length) return fbItem.elements;
+                }
+                return undefined;
+            };
+
+            // Helper to add/update item (shared object between levels and elementsFlat)
             const addItem = (name: string, code: string, level: number, elements?: { code: string; name: string }[]) => {
                 const band = mapLevelToBand(level);
-
-                // Overlay fallback elements if not provided
-                if ((!elements || elements.length === 0) && code && targetCode) {
-                    const fallbackList = FALLBACK_NCS_UNITS[targetCode];
-                    if (fallbackList) {
-                        const fbItem = fallbackList.find(f => f.code === code || f.name === name); // Try code match then name
-                        if (fbItem && fbItem.elements) {
-                            elements = fbItem.elements;
-                        }
-                    }
-                }
+                let resolvedElements = elements && elements.length > 0 ? elements : lookupStaticFallbackElements(code, name);
 
                 if (code && codeMap.has(code)) {
                     const existing = codeMap.get(code)!;
-                    if (!existing.jobNames.includes(jobName)) existing.jobNames.push(jobName);
-                    // Merge elements if existing has none and new has some
-                    if ((!existing.elements || existing.elements.length === 0) && elements && elements.length > 0) {
-                        existing.elements = elements;
-                        // Also update reference in levels/elementsFlat
+                    if (jobName && !existing.jobNames.includes(jobName)) existing.jobNames.push(jobName);
+                    if ((!existing.elements || existing.elements.length === 0) && resolvedElements && resolvedElements.length > 0) {
+                        existing.elements = resolvedElements;
                     }
                 } else {
-                    const item = { name, code, jobNames: [jobName], elements };
+                    const item = { name, code, jobNames: jobName ? [jobName] : [], elements: resolvedElements };
                     if (code) codeMap.set(code, item);
                     levels[band].push(item);
-                    elementsFlat.push({ name, code, elements, jobNames: [jobName] });
+                    elementsFlat.push(item);
                 }
             };
 
-            if (jobCode8 && jobCode8.length >= 4) {
+            // 1) D1 데이터베이스 일괄 조회 (ncs_units.elements_json + ncs_elements 일괄 매핑)
+            if (effectiveCode8 && effectiveCode8.length >= 4) {
                 const { results: units } = await c.env.DB.prepare(
-                    'SELECT code, name, level FROM ncs_units WHERE code LIKE ? ORDER BY level DESC, code ASC'
-                ).bind(jobCode8 + '%').all() as { results: { code?: string; name?: string; level?: number }[] };
+                    'SELECT id, code, name, level, elements_json FROM ncs_units WHERE code LIKE ? ORDER BY level DESC, code ASC'
+                ).bind(effectiveCode8 + '%').all() as { results: { id?: number; code?: string; name?: string; level?: number; elements_json?: string | null }[] };
 
                 if (units && units.length > 0) {
+                    const unitIds = units.map((u) => Number(u.id)).filter((n) => Number.isFinite(n) && n > 0);
+                    const elemsByUnitId = new Map<number, { code: string; name: string }[]>();
+
+                    if (unitIds.length > 0) {
+                        try {
+                            const ph = unitIds.map(() => '?').join(',');
+                            const { results: elemRows } = await c.env.DB.prepare(
+                                `SELECT ncs_unit_id, code, name FROM ncs_elements WHERE ncs_unit_id IN (${ph}) ORDER BY ncs_unit_id ASC, code ASC`
+                            ).bind(...unitIds).all() as { results: { ncs_unit_id: number; code: string; name: string }[] };
+                            for (const er of elemRows || []) {
+                                const uid = Number(er.ncs_unit_id);
+                                const eCode = String(er.code || '').trim();
+                                const eName = String(er.name || '').trim();
+                                if (!eName) continue;
+                                const arr = elemsByUnitId.get(uid) || [];
+                                arr.push({ code: eCode || eName, name: eName });
+                                elemsByUnitId.set(uid, arr);
+                            }
+                        } catch (e) {
+                            console.warn('[training-system] batch ncs_elements fetch failed:', e);
+                        }
+                    }
+
                     for (const u of units) {
                         const code = (u.code || '').trim();
                         if (!code) continue;
+                        if (u.id) unitIdByCode.set(code, Number(u.id));
                         const name = (u.name || '').trim() || code;
-                        const lv = typeof u.level === 'number' ? u.level : 3;
+                        const lv = typeof u.level === 'number' ? u.level : (parseInt(String(u.level || '3'), 10) || 3);
 
-                        // Fetch elements from DB (ncs_unit_id FK)
-                        let dbElements: { code: string; name: string }[] = [];
-                        try {
-                            const { results } = await c.env.DB.prepare(NCS_ELEMENTS_BY_UNIT_CODE_SQL)
-                                .bind(code)
-                                .all() as { results: { code: string; name: string }[] };
-                            if (results) dbElements = results.map((r) => ({ code: r.code, name: r.name }));
-                        } catch (e) {
-                            console.warn(`Failed to fetch elements for ${code}`, e);
-                        }
+                        const tableElems = u.id ? (elemsByUnitId.get(Number(u.id)) || []) : [];
+                        const jsonElems = tableElems.length > 0 ? tableElems : parseElementsJson(u.elements_json);
 
-                        addItem(name, code, lv, dbElements);
+                        addItem(name, code, lv, jsonElems);
                         foundAny = true;
                     }
                 }
             }
 
+            // 2) 공공데이터 NCS005 보강: DB에 해당 직종 능력단위가 없거나 forceRefresh 요청일 때만 호출
             let foundFromApi = false;
-            const apiKey = (c.env.NCS_API_KEY || '').trim();
-            if (apiKey && jobCode8.length >= 2) {
-                const largeCode = jobCode8.slice(0, 2);
-                const classificationBase = (c.env as { NCS_CLASSIFICATION_API_BASE?: string }).NCS_CLASSIFICATION_API_BASE?.trim();
+            if (apiKey && effectiveCode8.length >= 2 && (!foundAny || forceRefresh) && subrequestBudgetUsed < MAX_SUBREQUEST_BUDGET) {
+                const largeCode = effectiveCode8.slice(0, 2);
 
-                // If we have a full 8-digit job code (Sub-classification), try NCS005
-                if (jobCode8.length >= 8) {
+                if (effectiveCode8.length >= 8) {
                     try {
-                        const l = jobCode8.slice(0, 2);
-                        const m = jobCode8.slice(2, 4);
-                        const s = jobCode8.slice(4, 6);
-                        const subd = jobCode8.slice(6, 8);
+                        const l = effectiveCode8.slice(0, 2);
+                        const m = effectiveCode8.slice(2, 4);
+                        const s = effectiveCode8.slice(4, 6);
+                        const subd = effectiveCode8.slice(6, 8);
 
+                        subrequestBudgetUsed += 1;
                         const unitsFromNCS005 = await fetchNcsUnitsByJob(apiKey, l, m, s, subd, classificationBase);
                         if (unitsFromNCS005 && unitsFromNCS005.length > 0) {
-                            // For each unit, also fetch its elements (NCS006)
+                            // 새로 발견된 능력단위는 ncs_units에 비파괴 upsert (기존 id 및 JSON 보존)
+                            try {
+                                const upsertStmt = c.env.DB.prepare(
+                                    `INSERT INTO ncs_units (code, name, level) VALUES (?, ?, ?)
+                                     ON CONFLICT(code) DO UPDATE SET name = excluded.name, level = excluded.level`
+                                );
+                                const batch = unitsFromNCS005
+                                    .filter((u) => u.code && u.name)
+                                    .map((u) => upsertStmt.bind(u.code, u.name, u.level || 3));
+                                if (batch.length > 0) await c.env.DB.batch(batch);
+                            } catch (upErr) {
+                                console.warn('[training-system] ncs_units upsert skipped:', upErr);
+                            }
+
                             for (const u of unitsFromNCS005) {
                                 if (!u.code || !u.name) continue;
-
-                                // Fetch elements for this unit from DATABASE instead of API
-                                let elements: { code: string; name: string }[] | undefined;
-                                try {
-                                    // First try DB (ncs_unit_id FK JOIN)
-                                    const { results: dbElements } = await c.env.DB.prepare(NCS_ELEMENTS_BY_UNIT_CODE_SQL)
-                                        .bind(u.code)
-                                        .all() as { results: { code: string; name: string }[] };
-
-                                    if (dbElements && dbElements.length > 0) {
-                                        elements = dbElements.map((r) => ({ code: r.code, name: r.name }));
-                                        console.log(`[DB] Found ${dbElements.length} elements for ${u.code}`);
-                                    } else {
-                                        // Try NCS006 API
-                                        const elementsFromNCS006 = await fetchNcsUnitElements(apiKey, u.code, classificationBase);
-                                        if (elementsFromNCS006 && elementsFromNCS006.length > 0) {
-                                            elements = elementsFromNCS006;
-                                            console.log(`[NCS006] Found ${elementsFromNCS006.length} elements for ${u.code}`);
-
-                                            // 1. Fetch criteria/details via NCS008
-                                            try {
-                                                const details = await fetchNcsPerformanceCriteria(apiKey, u.code, classificationBase);
-                                                if (details && details.length > 0) {
-                                                    // Merge details into elements
-                                                    elements = elements.map(e => {
-                                                        const d = details.find(det => det.elemCode === e.code || det.elemCode === e.code.split('_')[0]);
-                                                        if (d) {
-                                                            return {
-                                                                ...e,
-                                                                evaluationCriteriaText: d.evaluationCriteriaText,
-                                                                evaluation_criteria_text: d.evaluationCriteriaText || undefined,
-                                                                criteriaText: d.criteriaText,
-                                                                knowledgeText: d.knowledgeText,
-                                                                skillText: d.skillText,
-                                                                attitudeText: d.attitudeText
-                                                            };
-                                                        }
-                                                        return e;
-                                                    });
-                                                    console.log(`[NCS008] Merged details for ${u.code}`);
-                                                }
-                                            } catch (dtlErr) {
-                                                console.warn(`[NCS008] Detailed fetch failed for ${u.code}`, dtlErr);
-                                            }
-
-                                            // 1.5 Fetch evaluation/teaching methods via NCS009
-                                            try {
-                                                const methods = await fetchNcsEvaluationMethods(apiKey, u.code, classificationBase);
-                                                if (methods.evaluation.length > 0 || methods.teaching.length > 0) {
-                                                    await c.env.DB.prepare(`
-                                                        UPDATE ncs_units 
-                                                        SET evaluation_methods_json = ?, teaching_methods_json = ? 
-                                                        WHERE code = ?
-                                                    `).bind(
-                                                        JSON.stringify(methods.evaluation),
-                                                        JSON.stringify(methods.teaching),
-                                                        u.code
-                                                    ).run();
-                                                    console.log(`[NCS009] Saved methods for ${u.code}`);
-                                                }
-                                            } catch (methErr) {
-                                                console.warn(`[NCS009] Methods fetch failed for ${u.code}`, methErr);
-                                            }
-
-                                            // 2. Cache to DB: elements_json + ncs_elements(ncs_unit_id)
-                                            try {
-                                                await c.env.DB.prepare(
-                                                    'UPDATE ncs_units SET elements_json = ? WHERE code = ?'
-                                                ).bind(JSON.stringify(elements), u.code).run();
-                                                const unitId = await resolveNcsUnitIdByCode(c.env.DB, u.code);
-                                                if (unitId) {
-                                                    const saved = await upsertNcsElementsByUnitId(
-                                                        c.env.DB,
-                                                        unitId,
-                                                        elements.map((e) => {
-                                                            const anyE = e as any;
-                                                            return {
-                                                                code: e.code,
-                                                                name: e.name,
-                                                                criteriaText: anyE.criteriaText || anyE.evaluationCriteriaText,
-                                                                knowledgeText: anyE.knowledgeText,
-                                                                skillText: anyE.skillText,
-                                                                attitudeText: anyE.attitudeText,
-                                                            };
-                                                        }),
-                                                    );
-                                                    console.log(`[DB] Cached ${saved} elements for ${u.code} (unit_id=${unitId})`);
-                                                }
-                                            } catch (cacheErr) {
-                                                console.error(`[DB] Cache failed for ${u.code}`, cacheErr);
-                                            }
-                                        } else if (FALLBACK_ELEMENTS[u.code]) {
-                                            // Final fallback: hardcoded data
-                                            elements = FALLBACK_ELEMENTS[u.code];
-                                            console.log(`[FALLBACK] Using ${elements.length} hardcoded elements for ${u.code}`);
-                                        }
-                                    }
-                                } catch (e) {
-                                    console.error(`Element fetch failed for unit ${u.code}`, e);
-                                    // Try fallback even on error
-                                    if (!elements && FALLBACK_ELEMENTS[u.code]) {
-                                        elements = FALLBACK_ELEMENTS[u.code];
-                                        console.log(`[FALLBACK-ERROR] Using ${elements.length} hardcoded elements`);
-                                    }
-                                }
-
-                                addItem(u.name, u.code, u.level || 3, elements);
+                                addItem(u.name, u.code, u.level || 3, undefined);
                                 foundAny = true;
                                 foundFromApi = true;
                             }
                         }
                     } catch (e) {
-                        // ignore api errors
+                        console.warn('[training-system] NCS005 fetch failed:', e);
                     }
                 }
 
-                // If NCS005 didn't return anything, try fallback methods
-                if (!foundFromApi) {
+                // NCS005에서도 못 찾았고 DB에도 전혀 없을 때만 대분류 기준 폴백 조회
+                if (!foundAny && !foundFromApi && subrequestBudgetUsed + 2 <= MAX_SUBREQUEST_BUDGET) {
                     try {
-                        const key = decodeServiceKey(apiKey);
                         let items: TrainingItem[] = [];
-                        let source = '';
-
-                        // 1. Try Classification API (Standard Info) first - usually more complete
                         try {
+                            subrequestBudgetUsed += 2;
                             const fromClass = await fetchNcsClassificationByLarge(apiKey, largeCode, classificationBase);
-                            if (fromClass && fromClass.length > 0) {
-                                items = fromClass;
-                                source = 'classification';
-                            }
+                            if (fromClass && fromClass.length > 0) items = fromClass;
                         } catch (e) { console.error('Classification API check failed', e); }
 
-                        // 2. Fallback to Training API
-                        if (items.length === 0) {
+                        if (items.length === 0 && subrequestBudgetUsed + 2 <= MAX_SUBREQUEST_BUDGET) {
                             try {
+                                subrequestBudgetUsed += 2;
                                 items = await fetchNcsTrainingByLarge(apiKey, largeCode);
-                                source = 'training';
                             } catch (e) { console.error('Training API check failed', e); }
                         }
 
-                        const prefix = jobCode8;
+                        const prefix = effectiveCode8;
                         for (const it of items) {
                             const rawUnitCode = String(it.unitCode || '').trim();
                             if (!rawUnitCode) continue;
 
-                            const numPart = rawUnitCode.replace(/_.*$/, '').replace(/\\D/g, '').slice(0, 8);
+                            const numPart = rawUnitCode.replace(/_.*$/, '').replace(/\D/g, '').slice(0, 8);
                             if (!numPart.startsWith(prefix) && !rawUnitCode.includes(prefix)) continue;
 
                             const name = (it.unitName || '').trim() || rawUnitCode;
@@ -3472,8 +3431,8 @@ app.get('/approved/registrations/:id/training-system', authMiddleware, requireAd
                 }
             }
 
-            // 3. Last Resort Fallback - Only if API didn't found anything for this job
-            if (!foundFromApi && targetCode && FALLBACK_NCS_UNITS[targetCode]) {
+            // 3) 정적 폴백 보강 (DB·API 모두 비어 있을 때)
+            if (!foundAny && targetCode && FALLBACK_NCS_UNITS[targetCode]) {
                 const fbList = FALLBACK_NCS_UNITS[targetCode];
                 for (const fb of fbList) {
                     addItem(fb.name, fb.code, fb.level, fb.elements);
@@ -3481,8 +3440,51 @@ app.get('/approved/registrations/:id/training-system', authMiddleware, requireAd
                 }
             }
 
-            // No more random mock generation here. 
-            // If no data is found, foundAny remains false and the UI will handle it.
+            if (foundAny) {
+                mainJobs[jobIdx].isSynced = true;
+            }
+        }
+
+        // 4) 하위 요소(Elements)가 비어 있는 능력단위만 예산 범위 내에서 NCS006 경량 병렬 보강 (NCS008/009 제외)
+        if (apiKey && subrequestBudgetUsed + 2 <= MAX_SUBREQUEST_BUDGET) {
+            const missingElemItems = elementsFlat.filter((it) => it.code && (!it.elements || it.elements.length === 0));
+            const maxUnitsToBackfill = Math.max(0, Math.floor((MAX_SUBREQUEST_BUDGET - subrequestBudgetUsed) / 2));
+            const targets = missingElemItems.slice(0, maxUnitsToBackfill);
+            const BATCH_SIZE = 4;
+
+            for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+                const chunk = targets.slice(i, i + BATCH_SIZE);
+                subrequestBudgetUsed += chunk.length * 2;
+                await Promise.all(
+                    chunk.map(async (target) => {
+                        const uCode = String(target.code || '').trim();
+                        if (!uCode) return;
+                        try {
+                            const fetched = await fetchNcsUnitElements(apiKey, uCode, classificationBase, { fastOnly: true });
+                            if (fetched && fetched.length > 0) {
+                                target.elements = fetched;
+                                try {
+                                    await c.env.DB.prepare('UPDATE ncs_units SET elements_json = ? WHERE code = ?')
+                                        .bind(JSON.stringify(fetched), uCode)
+                                        .run();
+                                    const uid = unitIdByCode.get(uCode) || (await resolveNcsUnitIdByCode(c.env.DB, uCode));
+                                    if (uid) {
+                                        await upsertNcsElementsByUnitId(
+                                            c.env.DB,
+                                            uid,
+                                            fetched.map((e) => ({ code: e.code, name: e.name }))
+                                        );
+                                    }
+                                } catch (cacheErr) {
+                                    console.warn(`[training-system] element cache skipped for ${uCode}:`, cacheErr);
+                                }
+                            }
+                        } catch (elErr) {
+                            console.warn(`[training-system] fast NCS006 skipped for ${uCode}:`, elErr);
+                        }
+                    })
+                );
+            }
         }
 
         return c.json({
@@ -3558,7 +3560,8 @@ app.post('/approved/sync', authMiddleware, requireAdmin, async (c) => {
         const errors: string[] = [];
 
         const unitStmt = c.env.DB.prepare(
-            'INSERT OR REPLACE INTO ncs_units (code, name, level) VALUES (?, ?, ?)'
+            `INSERT INTO ncs_units (code, name, level) VALUES (?, ?, ?)
+             ON CONFLICT(code) DO UPDATE SET name = excluded.name, level = excluded.level`
         );
         const unitBatch = units.map(u => {
             const lv = typeof u.level === 'number' ? u.level : parseInt(String(u.level || '3'), 10) || 3;
@@ -3567,51 +3570,42 @@ app.post('/approved/sync', authMiddleware, requireAdmin, async (c) => {
         await c.env.DB.batch(unitBatch);
         unitCount = units.length;
 
-        // 3. Process Elements — elements_json + ncs_elements(ncs_unit_id)
+        // 3. Process Elements — elements_json + ncs_elements(ncs_unit_id), respecting Workers subrequest limit
         const { results: savedUnits } = await c.env.DB.prepare(
-            'SELECT id, code FROM ncs_units WHERE code LIKE ?'
+            'SELECT id, code, elements_json FROM ncs_units WHERE code LIKE ?'
         ).bind(subClassCode + '%').all();
 
         const unitIdMap = new Map<string, number>();
-        (savedUnits || []).forEach((u: any) => unitIdMap.set(String(u.code), Number(u.id)));
+        const existingElemSet = new Set<string>();
+        (savedUnits || []).forEach((u: any) => {
+            unitIdMap.set(String(u.code), Number(u.id));
+            if (u.elements_json && String(u.elements_json).trim().length > 10) {
+                existingElemSet.add(String(u.code));
+            }
+        });
 
+        let syncSubrequests = 2;
+        const MAX_SYNC_SUBREQUESTS = 40;
         for (const u of units) {
+            if (syncSubrequests + 2 > MAX_SYNC_SUBREQUESTS && existingElemSet.has(u.code)) {
+                continue;
+            }
+            if (syncSubrequests + 2 > MAX_SYNC_SUBREQUESTS) {
+                break;
+            }
             try {
-                const elements = await fetchNcsUnitElements(apiKey, u.code, base);
-
-                // Fetch criteria (NCS008)
-                const details = await fetchNcsPerformanceCriteria(apiKey, u.code, base);
-                if (details && details.length > 0 && elements && elements.length > 0) {
-                    elements.forEach((e: any) => {
-                        const d = details.find(det =>
-                            det.elemCode === e.code
-                            || det.elemCode === e.code.split('_')[0]
-                            || (e.code && det.elemCode && String(e.code).startsWith(det.elemCode))
-                        );
-                        if (d) {
-                            e.evaluationCriteriaText = d.evaluationCriteriaText;
-                            e.evaluation_criteria_text = d.evaluationCriteriaText || undefined;
-                            e.criteriaText = d.criteriaText;
-                            e.knowledgeText = d.knowledgeText;
-                            e.skillText = d.skillText;
-                            e.attitudeText = d.attitudeText;
-                        }
-                    });
-                }
-
-                // Fetch methods (NCS009)
-                const methods = await fetchNcsEvaluationMethods(apiKey, u.code, base);
+                syncSubrequests += 2;
+                const elements = await fetchNcsUnitElements(apiKey, u.code, base, { fastOnly: true });
 
                 const elementsJson = (elements && elements.length > 0) ? JSON.stringify(elements) : null;
-                const evalJson = (methods.evaluation.length > 0) ? JSON.stringify(methods.evaluation) : null;
-                const teachJson = (methods.teaching.length > 0) ? JSON.stringify(methods.teaching) : null;
 
-                // Update ncs_units with elements_json, evaluation_methods_json, teaching_methods_json
-                await c.env.DB.prepare(`
-                    UPDATE ncs_units 
-                    SET elements_json = ?, evaluation_methods_json = ?, teaching_methods_json = ? 
-                    WHERE code = ?
-                `).bind(elementsJson, evalJson, teachJson, u.code).run();
+                if (elementsJson) {
+                    await c.env.DB.prepare(`
+                        UPDATE ncs_units 
+                        SET elements_json = COALESCE(?, elements_json)
+                        WHERE code = ?
+                    `).bind(elementsJson, u.code).run();
+                }
 
                 if (elements && elements.length > 0) {
                     let unitId = unitIdMap.get(u.code);
@@ -8522,7 +8516,7 @@ app.get('/approved/render-step', async (c) => {
         // Find ncs registration id by courseId if courseId is available
         let editId = '';
         if (courseId) {
-            const row = await c.env.DB.prepare('SELECT id FROM ncs_approved_registrations WHERE approved_course_id = ?').bind(courseId).first();
+            const row = await c.env.DB.prepare('SELECT id FROM ncs_approved_registrations WHERE approved_course_id = ? ORDER BY id DESC LIMIT 1').bind(courseId).first();
             if (row) {
                 editId = String(row.id);
             }

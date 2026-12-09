@@ -1127,228 +1127,270 @@
         }
 
         if (!regId) {
-            tbody.innerHTML = '<tr><td colspan="3" class="px-4 py-12 text-center text-slate-500">과정개요를 먼저 등록한 후 1단계에서 <strong>다음</strong>을 눌러 진행하세요. <a href="/admin/ncs/approved/1" class="text-emerald-600 hover:underline ml-1">1. 과정개요로 이동</a></td></tr>';
+            var moveStep1Html = isEmbedded
+                ? '<button type="button" onclick="loadNcsStep(1)" class="text-emerald-600 hover:underline ml-1 font-bold">1. 과정개요로 이동</button>'
+                : '<a href="/admin/ncs/approved/1" class="text-emerald-600 hover:underline ml-1 font-bold">1. 과정개요로 이동</a>';
+            tbody.innerHTML = '<tr><td colspan="3" class="px-4 py-12 text-center text-slate-500">과정개요를 먼저 등록한 후 1단계에서 <strong>다음</strong>을 눌러 진행하세요. ' + moveStep1Html + '</td></tr>';
             return;
         }
 
         var token = localStorage.getItem('token');
-        fetch('/api/ncs/approved/registrations/' + regId + '/training-system', { headers: token ? { 'Authorization': 'Bearer ' + token } : {} })
-            .then(function (r) { return r.json(); })
-            .then(function (json) {
-                if (!json.success || !json.data) {
-                    tbody.innerHTML = '<tr><td colspan="3" class="px-4 py-8 text-center text-red-500">' + esc(json.error || '훈련이수체계도 조회 실패') + '</td></tr>';
-                    return;
-                }
-                var d = json.data;
-                var levels = d.levels || { 6: [], 5: [], 4: [], 3: [], 2: [] };
-                var mainJobs = Array.isArray(d.mainJobs) && d.mainJobs.length ? d.mainJobs : (d.mainJob ? [d.mainJob] : []);
-                var basicAbility = d.basicAbility || [];
-                var selectedSet = {};
-                (d.selected || []).forEach(function (n) { selectedSet[n] = true; });
+        var btnSave = document.getElementById('ncsStep2BtnSave');
+        var btnNext = document.getElementById('ncsStep2BtnNext');
+        var btnRefresh = document.getElementById('ncsStep2BtnRefresh');
 
-                var hasJobs = mainJobs && mainJobs.length > 0;
+        function saveStep2(redirectToNext) {
+            var selected = [];
+            tbody.querySelectorAll('.ncs-step2-cb:checked').forEach(function (cb) {
+                var v = (cb.value || '').trim();
+                if (v && selected.indexOf(v) === -1) selected.push(v);
+            });
 
-                // Build Table Header
-                var currentMainCode = d.mainJobCode || '';
-                var theadHtml = '<tr><th class="px-6 py-4 w-28 font-bold text-center border-r border-slate-200 bg-slate-100 text-slate-700">수준</th>';
-                if (hasJobs) {
-                    mainJobs.forEach(function (j) {
-                        var isPrimary = (j.code && j.code === currentMainCode);
-                        var jName = (j.name || '').trim() || (j.code || '직종');
-                        var thClass = isPrimary
-                            ? 'px-6 py-4 font-black text-center border-r border-slate-200 last:border-0 bg-blue-600 text-white min-w-[200px]'
-                            : 'px-6 py-4 font-bold text-center border-r border-slate-200 last:border-0 bg-slate-100 text-slate-600 min-w-[200px]';
+            if (btnSave) btnSave.disabled = true;
+            if (btnNext) btnNext.disabled = true;
 
-                        theadHtml += '<th class="' + thClass + '">' +
-                            (isPrimary ? '<span class="block text-[10px] mb-1 opacity-80">주직종 (Primary)</span>' : '') +
-                            esc(jName) +
-                            '</th>';
-                    });
-                } else {
-                    theadHtml += '<th class="px-6 py-4 font-bold text-center bg-slate-100 text-slate-700">능력단위</th>';
-                }
-                theadHtml += '</tr>';
-                var thead = document.querySelector('#ncsApprovedStep2Container thead');
-                if (thead) thead.innerHTML = theadHtml;
-
-                var rows = [];
-                function addSelectableRows(levelLabel, allItems) {
-                    var rowHtml = '<tr class="border-b border-slate-100 last:border-0">';
-                    rowHtml += '<td class="px-4 py-6 text-center font-bold text-slate-600 border-r border-slate-100">' + esc(levelLabel) + '</td>';
-
-                    if (hasJobs) {
-                        mainJobs.forEach(function (job) {
-                            var jobName = (job.name || '').trim();
-                            var jobItems = (allItems || []).filter(function (it) {
-                                if (it.jobNames && Array.isArray(it.jobNames)) {
-                                    return it.jobNames.includes(jobName);
-                                }
-                                return true;
-                            });
-
-                            var contentHtml = '';
-                            if (!jobItems.length) {
-                                contentHtml = '<span class="text-slate-300 text-xs">해당 없음</span>';
+            fetch('/api/ncs/approved/registrations/' + regId + '/training-system-selection', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (token || '') },
+                body: JSON.stringify({ selected: selected })
+            })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (btnSave) btnSave.disabled = false;
+                    if (btnNext) btnNext.disabled = false;
+                    if (res.success) {
+                        if (redirectToNext) {
+                            if (isEmbedded) {
+                                if (window.loadNcsStep) window.loadNcsStep(3);
                             } else {
-                                contentHtml = '<div class="flex flex-col gap-3">';
-                                jobItems.sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
-                                jobItems.forEach(function (x) {
-                                    var name = (x && x.name) ? x.name : String(x);
-                                    if (!name) return;
-                                    var code = (x && x.code) ? String(x.code).trim() : '';
-                                    var value = code || name;
-                                    var isChecked = selectedSet[value] || selectedSet[name];
-
-                                    var className = isChecked
-                                        ? 'cursor-pointer px-3 py-2.5 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-900 font-bold shadow-sm transition flex items-center justify-between group'
-                                        : 'cursor-pointer px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition flex items-center justify-between group';
-
-                                    var elementsHtml = '';
-                                    if (x.elements && Array.isArray(x.elements) && x.elements.length > 0) {
-                                        elementsHtml = '<div class="mt-2 pl-3 border-l-2 border-slate-100 space-y-1">';
-                                        x.elements.forEach(function (el) {
-                                            elementsHtml += '<div class="text-[10px] text-slate-400 flex items-start gap-1.5">' +
-                                                '<i class="fas fa-dot-circle text-[6px] mt-1.5 opacity-30"></i>' +
-                                                '<span class="leading-tight">' + esc(el.name) + '</span>' +
-                                                '</div>';
-                                        });
-                                        elementsHtml += '</div>';
-                                    }
-
-                                    contentHtml += '<div class="flex flex-col">' +
-                                        '<label class="' + className + '" data-unit-value="' + attrEsc(value) + '">' +
-                                        '<div class="flex flex-col min-w-0 flex-1">' +
-                                        (code ? '<span class="text-[9px] text-blue-500 font-black uppercase tracking-wider mb-0.5">' + esc(code) + '</span>' : '') +
-                                        '<span class="text-xs leading-tight">' + esc(name) + '</span>' +
-                                        '</div>' +
-                                        '<input type="checkbox" class="ncs-step2-cb hidden" value="' + attrEsc(value) + '"' + (isChecked ? ' checked' : '') + ' onchange="updateUnitSelection(this)">' +
-                                        '<i class="fas fa-check ' + (isChecked ? 'text-blue-600' : 'text-transparent group-hover:text-slate-300') + ' transition"></i>' +
-                                        '</label>' +
-                                        elementsHtml +
-                                        '</div>';
-                                });
-                                contentHtml += '</div>';
+                                window.location.href = '/admin/ncs/approved/3?id=' + regId;
                             }
-                            rowHtml += '<td class="px-3 py-4 bg-slate-50/10 border-r border-slate-100 last:border-0 align-top min-w-[200px]">' + contentHtml + '</td>';
+                        } else {
+                            alert('저장되었습니다.');
+                        }
+                    } else {
+                        alert(res.error || '선택 저장 실패');
+                    }
+                })
+                .catch(function () {
+                    if (btnSave) btnSave.disabled = false;
+                    if (btnNext) btnNext.disabled = false;
+                    alert('선택 저장 중 오류가 발생했습니다.');
+                });
+        }
+
+        if (btnSave) btnSave.onclick = function () { saveStep2(false); };
+        if (btnNext) btnNext.onclick = function () { saveStep2(true); };
+        if (btnRefresh) btnRefresh.onclick = function () { loadStep2TrainingSystem(true); };
+
+        function renderErrorRow(msg) {
+            var thCount = document.querySelectorAll('#ncsApprovedStep2Container thead th').length || 2;
+            tbody.innerHTML = '<tr><td colspan="' + thCount + '" class="px-4 py-10 text-center">' +
+                '<p class="text-red-500 font-bold mb-3">' + esc(msg || '훈련이수체계도를 불러오는데 실패했습니다.') + '</p>' +
+                '<button type="button" id="ncsStep2RetryBtn" class="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition"><i class="fas fa-rotate mr-1"></i>다시 불러오기</button>' +
+                '</td></tr>';
+            var retryBtn = document.getElementById('ncsStep2RetryBtn');
+            if (retryBtn) retryBtn.onclick = function () { loadStep2TrainingSystem(false); };
+        }
+
+        function loadStep2TrainingSystem(forceRefresh) {
+            var thCountNow = document.querySelectorAll('#ncsApprovedStep2Container thead th').length || 2;
+            tbody.innerHTML = '<tr><td colspan="' + thCountNow + '" class="px-6 py-16 text-center text-slate-400"><i class="fas fa-spinner fa-spin mr-2"></i> 능력단위 데이터를 매칭하고 있습니다...</td></tr>';
+            if (btnRefresh) btnRefresh.disabled = true;
+
+            var apiUrl = '/api/ncs/approved/registrations/' + regId + '/training-system' + (forceRefresh ? '?refresh=1' : '');
+            fetch(apiUrl, { headers: token ? { 'Authorization': 'Bearer ' + token } : {} })
+                .then(function (r) {
+                    return r.text().then(function (txt) {
+                        var parsed = null;
+                        try { parsed = JSON.parse(txt); } catch (_) { }
+                        if (!r.ok && !parsed) {
+                            throw new Error('서버 응답 오류 (HTTP ' + r.status + ')');
+                        }
+                        return parsed || { success: false, error: '응답 데이터 형식이 올바르지 않습니다.' };
+                    });
+                })
+                .then(function (json) {
+                    if (btnRefresh) btnRefresh.disabled = false;
+                    if (!json || !json.success || !json.data) {
+                        renderErrorRow((json && json.error) || '훈련이수체계도 조회 실패');
+                        return;
+                    }
+                    var d = json.data;
+                    var levels = d.levels || { 6: [], 5: [], 4: [], 3: [], 2: [] };
+                    var mainJobs = Array.isArray(d.mainJobs) && d.mainJobs.length ? d.mainJobs : (d.mainJob ? [d.mainJob] : []);
+                    var basicAbility = d.basicAbility || [];
+                    var selectedSet = {};
+                    (d.selected || []).forEach(function (n) { selectedSet[n] = true; });
+
+                    var hasJobs = mainJobs && mainJobs.length > 0;
+
+                    // Build Table Header
+                    var currentMainCode = d.mainJobCode || '';
+                    var theadHtml = '<tr><th class="px-6 py-4 w-28 font-bold text-center border-r border-slate-200 bg-slate-100 text-slate-700">수준</th>';
+                    if (hasJobs) {
+                        mainJobs.forEach(function (j) {
+                            var isPrimary = (j.code && j.code === currentMainCode);
+                            var jName = (j.name || '').trim() || (j.code || '직종');
+                            var thClass = isPrimary
+                                ? 'px-6 py-4 font-black text-center border-r border-slate-200 last:border-0 bg-blue-600 text-white min-w-[200px]'
+                                : 'px-6 py-4 font-bold text-center border-r border-slate-200 last:border-0 bg-slate-100 text-slate-600 min-w-[200px]';
+
+                            theadHtml += '<th class="' + thClass + '">' +
+                                (isPrimary ? '<span class="block text-[10px] mb-1 opacity-80">주직종 (Primary)</span>' : '') +
+                                esc(jName) +
+                                '</th>';
                         });
                     } else {
-                        // ... simplified for non-job mode
-                        var contentHtml = '<div class="flex flex-col gap-2">';
-                        (allItems || []).forEach(function (x) {
-                            var name = (x && x.name) ? x.name : String(x);
-                            var value = x.code || name;
-                            var isChecked = selectedSet[value] || selectedSet[name];
-                            var className = isChecked ? 'cursor-pointer px-3 py-2.5 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-900 font-bold shadow-sm transition flex items-center justify-between group' : 'cursor-pointer px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition flex items-center justify-between group';
-                            contentHtml += '<label class="' + className + '"><span class="flex-1 text-sm">' + esc(name) + '</span><input type="checkbox" class="ncs-step2-cb hidden" value="' + attrEsc(value) + '"' + (isChecked ? ' checked' : '') + ' onchange="updateUnitSelection(this)"><i class="fas fa-check ' + (isChecked ? 'text-blue-600' : 'text-transparent group-hover:text-slate-300') + ' transition"></i></label>';
-                        });
-                        contentHtml += '</div>';
-                        rowHtml += '<td class="px-6 py-4 bg-slate-50/10">' + contentHtml + '</td>';
+                        theadHtml += '<th class="px-6 py-4 font-bold text-center bg-slate-100 text-slate-700">능력단위</th>';
                     }
-                    rowHtml += '</tr>';
-                    rows.push(rowHtml);
-                }
+                    theadHtml += '</tr>';
+                    var thead = document.querySelector('#ncsApprovedStep2Container thead');
+                    if (thead) thead.innerHTML = theadHtml;
 
-                window.updateUnitSelection = function (trigger) {
-                    var val = trigger.value;
-                    var checked = trigger.checked;
-                    var allCbs = document.querySelectorAll('.ncs-step2-cb[value="' + CSS.escape(val) + '"]');
-                    allCbs.forEach(function (cb) {
-                        cb.checked = checked;
-                        var p = cb.parentElement;
-                        var i = p.querySelector('i');
-                        if (checked) {
-                            p.className = 'cursor-pointer px-3 py-2.5 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-900 font-bold shadow-sm transition flex items-center justify-between group';
-                            if (i) i.className = 'fas fa-check text-blue-600 transition';
-                        } else {
-                            p.className = 'cursor-pointer px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition flex items-center justify-between group';
-                            if (i) i.className = 'fas fa-check text-transparent group-hover:text-slate-300 transition';
-                        }
-                    });
-                };
+                    var rows = [];
+                    function addSelectableRows(levelLabel, allItems) {
+                        var rowHtml = '<tr class="border-b border-slate-100 last:border-0">';
+                        rowHtml += '<td class="px-4 py-6 text-center font-bold text-slate-600 border-r border-slate-100">' + esc(levelLabel) + '</td>';
 
-                addSelectableRows('6수준', levels[6]);
-                addSelectableRows('5수준', levels[5]);
-                addSelectableRows('4수준', levels[4]);
-                addSelectableRows('3수준', levels[3]);
-                addSelectableRows('2수준', levels[2]);
-
-                var basicItems = basicAbility.length ? basicAbility : [];
-                var basicRowHtml = '<tr class="border-b border-slate-100 last:border-0">';
-                basicRowHtml += '<td class="px-4 py-6 text-center font-bold text-slate-600 w-28 border-r border-slate-100">직업<br>기초<br>능력</td>';
-                basicRowHtml += '<td colspan="' + (hasJobs ? mainJobs.length : 1) + '" class="px-3 py-4 bg-slate-50/30">';
-                if (!basicItems.length) {
-                    basicRowHtml += '<span class="text-slate-300 text-sm">선택된 직업기초 능력이 없습니다.</span>';
-                } else {
-                    basicRowHtml += '<div class="grid grid-cols-2 md:grid-cols-3 gap-2">';
-                    basicItems.forEach(function (x) {
-                        var name = (x && x.name) ? x.name : String(x);
-                        var value = x.code || name;
-                        var isChecked = selectedSet[value] || selectedSet[name];
-                        var className = isChecked
-                            ? 'cursor-pointer px-3 py-2.5 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-900 font-bold shadow-sm transition flex items-center justify-between group'
-                            : 'cursor-pointer px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition flex items-center justify-between group';
-                        basicRowHtml += '<label class="' + className + '">' +
-                            '<span class="flex-1 text-sm">' + esc(name) + '</span>' +
-                            '<input type="checkbox" class="ncs-step2-cb hidden" value="' + attrEsc(value) + '"' + (isChecked ? ' checked' : '') + ' onchange="updateUnitSelection(this)">' +
-                            '<i class="fas fa-check ' + (isChecked ? 'text-blue-600' : 'text-transparent group-hover:text-slate-300') + ' transition"></i>' +
-                            '</label>';
-                    });
-                    basicRowHtml += '</div>';
-                }
-                basicRowHtml += '</td></tr>';
-                rows.push(basicRowHtml);
-
-                tbody.innerHTML = rows.join('');
-
-                var btnSave = document.getElementById('ncsStep2BtnSave');
-                var btnNext = document.getElementById('ncsStep2BtnNext');
-
-                function saveStep2(redirectToNext) {
-                    var selected = [];
-                    tbody.querySelectorAll('.ncs-step2-cb:checked').forEach(function (cb) {
-                        var v = (cb.value || '').trim();
-                        if (v) selected.push(v);
-                    });
-
-                    if (btnSave) btnSave.disabled = true;
-                    if (btnNext) btnNext.disabled = true;
-
-                    fetch('/api/ncs/approved/registrations/' + regId + '/training-system-selection', {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (token || '') },
-                        body: JSON.stringify({ selected: selected })
-                    })
-                        .then(function (r) { return r.json(); })
-                        .then(function (res) {
-                            if (btnSave) btnSave.disabled = false;
-                            if (btnNext) btnNext.disabled = false;
-                            if (res.success) {
-                                if (redirectToNext) {
-                                    if (isEmbedded) {
-                                        if (window.loadNcsStep) window.loadNcsStep(3);
-                                    } else {
-                                        window.location.href = '/admin/ncs/approved/3?id=' + regId;
+                        if (hasJobs) {
+                            mainJobs.forEach(function (job) {
+                                var jobName = (job.name || '').trim();
+                                var jobItems = (allItems || []).filter(function (it) {
+                                    if (!it) return false;
+                                    if (it.jobNames && Array.isArray(it.jobNames) && it.jobNames.length > 0 && jobName) {
+                                        return it.jobNames.includes(jobName);
                                     }
-                                } else {
-                                    alert('저장되었습니다.');
-                                }
-                            } else {
-                                alert(res.error || '선택 저장 실패');
-                            }
-                        })
-                        .catch(function () {
-                            if (btnSave) btnSave.disabled = false;
-                            if (btnNext) btnNext.disabled = false;
-                            alert('선택 저장 중 오류가 발생했습니다.');
-                        });
-                }
+                                    return true;
+                                });
 
-                if (btnSave) btnSave.addEventListener('click', function () { saveStep2(false); });
-                if (btnNext) btnNext.addEventListener('click', function () { saveStep2(true); });
-            })
-            .catch(function () {
-                tbody.innerHTML = '<tr><td colspan="3" class="px-4 py-8 text-center text-red-500">훈련이수체계도를 불러오는데 실패했습니다.</td></tr>';
-            });
+                                var contentHtml = '';
+                                if (!jobItems.length) {
+                                    contentHtml = '<span class="text-slate-300 text-xs">해당 없음</span>';
+                                } else {
+                                    contentHtml = '<div class="flex flex-col gap-3">';
+                                    jobItems.sort(function (a, b) { return ((a && a.name) || '').localeCompare((b && b.name) || ''); });
+                                    jobItems.forEach(function (x) {
+                                        if (!x) return;
+                                        var name = (x && x.name) ? x.name : String(x);
+                                        if (!name) return;
+                                        var code = (x && x.code) ? String(x.code).trim() : '';
+                                        var value = code || name;
+                                        var isChecked = selectedSet[value] || selectedSet[name];
+
+                                        var className = isChecked
+                                            ? 'cursor-pointer px-3 py-2.5 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-900 font-bold shadow-sm transition flex items-center justify-between group'
+                                            : 'cursor-pointer px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition flex items-center justify-between group';
+
+                                        var elementsHtml = '';
+                                        if (x.elements && Array.isArray(x.elements) && x.elements.length > 0) {
+                                            elementsHtml = '<div class="mt-2 pl-3 border-l-2 border-slate-100 space-y-1">';
+                                            x.elements.forEach(function (el) {
+                                                var elName = (el && typeof el === 'object') ? (el.name || el.code || '') : String(el || '');
+                                                if (!elName) return;
+                                                elementsHtml += '<div class="text-[10px] text-slate-400 flex items-start gap-1.5">' +
+                                                    '<i class="fas fa-dot-circle text-[6px] mt-1.5 opacity-30"></i>' +
+                                                    '<span class="leading-tight">' + esc(elName) + '</span>' +
+                                                    '</div>';
+                                            });
+                                            elementsHtml += '</div>';
+                                        }
+
+                                        contentHtml += '<div class="flex flex-col">' +
+                                            '<label class="' + className + '" data-unit-value="' + attrEsc(value) + '">' +
+                                            '<div class="flex flex-col min-w-0 flex-1">' +
+                                            (code ? '<span class="text-[9px] text-blue-500 font-black uppercase tracking-wider mb-0.5">' + esc(code) + '</span>' : '') +
+                                            '<span class="text-xs leading-tight">' + esc(name) + '</span>' +
+                                            '</div>' +
+                                            '<input type="checkbox" class="ncs-step2-cb hidden" value="' + attrEsc(value) + '"' + (isChecked ? ' checked' : '') + ' onchange="updateUnitSelection(this)">' +
+                                            '<i class="fas fa-check ' + (isChecked ? 'text-blue-600' : 'text-transparent group-hover:text-slate-300') + ' transition"></i>' +
+                                            '</label>' +
+                                            elementsHtml +
+                                            '</div>';
+                                    });
+                                    contentHtml += '</div>';
+                                }
+                                rowHtml += '<td class="px-3 py-4 bg-slate-50/10 border-r border-slate-100 last:border-0 align-top min-w-[200px]">' + contentHtml + '</td>';
+                            });
+                        } else {
+                            var contentHtml = '<div class="flex flex-col gap-2">';
+                            (allItems || []).forEach(function (x) {
+                                if (!x) return;
+                                var name = (x && x.name) ? x.name : String(x);
+                                var value = (x && x.code) ? x.code : name;
+                                var isChecked = selectedSet[value] || selectedSet[name];
+                                var className = isChecked ? 'cursor-pointer px-3 py-2.5 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-900 font-bold shadow-sm transition flex items-center justify-between group' : 'cursor-pointer px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition flex items-center justify-between group';
+                                contentHtml += '<label class="' + className + '"><span class="flex-1 text-sm">' + esc(name) + '</span><input type="checkbox" class="ncs-step2-cb hidden" value="' + attrEsc(value) + '"' + (isChecked ? ' checked' : '') + ' onchange="updateUnitSelection(this)"><i class="fas fa-check ' + (isChecked ? 'text-blue-600' : 'text-transparent group-hover:text-slate-300') + ' transition"></i></label>';
+                            });
+                            contentHtml += '</div>';
+                            rowHtml += '<td class="px-6 py-4 bg-slate-50/10">' + contentHtml + '</td>';
+                        }
+                        rowHtml += '</tr>';
+                        rows.push(rowHtml);
+                    }
+
+                    window.updateUnitSelection = function (trigger) {
+                        var val = trigger.value;
+                        var checked = trigger.checked;
+                        var escapedVal = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(val) : val.replace(/"/g, '\\"');
+                        var allCbs = document.querySelectorAll('.ncs-step2-cb[value="' + escapedVal + '"]');
+                        allCbs.forEach(function (cb) {
+                            cb.checked = checked;
+                            var p = cb.parentElement;
+                            var i = p.querySelector('i');
+                            if (checked) {
+                                p.className = 'cursor-pointer px-3 py-2.5 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-900 font-bold shadow-sm transition flex items-center justify-between group';
+                                if (i) i.className = 'fas fa-check text-blue-600 transition';
+                            } else {
+                                p.className = 'cursor-pointer px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition flex items-center justify-between group';
+                                if (i) i.className = 'fas fa-check text-transparent group-hover:text-slate-300 transition';
+                            }
+                        });
+                    };
+
+                    addSelectableRows('6수준', levels[6]);
+                    addSelectableRows('5수준', levels[5]);
+                    addSelectableRows('4수준', levels[4]);
+                    addSelectableRows('3수준', levels[3]);
+                    addSelectableRows('2수준', levels[2]);
+
+                    var basicItems = basicAbility.length ? basicAbility : [];
+                    var basicRowHtml = '<tr class="border-b border-slate-100 last:border-0">';
+                    basicRowHtml += '<td class="px-4 py-6 text-center font-bold text-slate-600 w-28 border-r border-slate-100">직업<br>기초<br>능력</td>';
+                    basicRowHtml += '<td colspan="' + (hasJobs ? mainJobs.length : 1) + '" class="px-3 py-4 bg-slate-50/30">';
+                    if (!basicItems.length) {
+                        basicRowHtml += '<span class="text-slate-300 text-sm">선택된 직업기초 능력이 없습니다.</span>';
+                    } else {
+                        basicRowHtml += '<div class="grid grid-cols-2 md:grid-cols-3 gap-2">';
+                        basicItems.forEach(function (x) {
+                            if (!x) return;
+                            var name = (x && x.name) ? x.name : String(x);
+                            var value = (x && x.code) ? x.code : name;
+                            var isChecked = selectedSet[value] || selectedSet[name];
+                            var className = isChecked
+                                ? 'cursor-pointer px-3 py-2.5 rounded-lg border-2 border-blue-500 bg-blue-50 text-blue-900 font-bold shadow-sm transition flex items-center justify-between group'
+                                : 'cursor-pointer px-3 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition flex items-center justify-between group';
+                            basicRowHtml += '<label class="' + className + '">' +
+                                '<span class="flex-1 text-sm">' + esc(name) + '</span>' +
+                                '<input type="checkbox" class="ncs-step2-cb hidden" value="' + attrEsc(value) + '"' + (isChecked ? ' checked' : '') + ' onchange="updateUnitSelection(this)">' +
+                                '<i class="fas fa-check ' + (isChecked ? 'text-blue-600' : 'text-transparent group-hover:text-slate-300') + ' transition"></i>' +
+                                '</label>';
+                        });
+                        basicRowHtml += '</div>';
+                    }
+                    basicRowHtml += '</td></tr>';
+                    rows.push(basicRowHtml);
+
+                    tbody.innerHTML = rows.join('');
+                })
+                .catch(function (err) {
+                    if (btnRefresh) btnRefresh.disabled = false;
+                    console.error('initStep2 load failed:', err);
+                    renderErrorRow((err && err.message) || '훈련이수체계도를 불러오는데 실패했습니다.');
+                });
+        }
+
+        loadStep2TrainingSystem(false);
     }
 
     function initStep3() {
@@ -1845,8 +1887,10 @@
         fetch('/api/ncs/approved/registrations/' + regId + '/training-system', { headers: token ? { 'Authorization': 'Bearer ' + token } : {} })
             .then(function (r) { return r.json(); })
             .then(function (json) {
-                if (!json.success || !json.data) {
-                    console.error('Failed to load training system');
+                if (!json || !json.success || !json.data) {
+                    if (loader) loader.classList.add('hidden');
+                    form.classList.remove('hidden');
+                    ncsRowsCallback.innerHTML = '<div class="p-6 text-center text-red-500 font-bold">' + esc((json && json.error) || '훈련이수체계도 데이터를 불러오지 못했습니다.') + '</div>';
                     return;
                 }
                 var d = json.data;
@@ -1856,8 +1900,8 @@
 
                 // Build availableUnitsMap
                 elementsData.forEach(function (el) {
-                    if (selected.includes(el.code)) {
-                        availableUnitsMap[el.code] = el;
+                    if (el && (selected.includes(el.code) || selected.includes(el.name))) {
+                        availableUnitsMap[el.code || el.name] = el;
                     }
                 });
 
@@ -1983,7 +2027,18 @@
                         if (addNonAgain) { addNonAgain.onclick = function () { addNonNcsRow(); }; }
                         if (delNonAgain) { delNonAgain.onclick = function () { delNonNcsRow(); }; }
                         updateNonNcsHeaderButtons();
+                    })
+                    .catch(function (err) {
+                        console.error('Failed to load curriculum:', err);
+                        if (loader) loader.classList.add('hidden');
+                        form.classList.remove('hidden');
                     });
+            })
+            .catch(function (err) {
+                console.error('Failed to load training system in Step 3:', err);
+                if (loader) loader.classList.add('hidden');
+                form.classList.remove('hidden');
+                ncsRowsCallback.innerHTML = '<div class="p-6 text-center text-red-500 font-bold">훈련이수체계도 데이터를 불러오는데 실패했습니다.</div>';
             });
     }
 

@@ -344,9 +344,14 @@ export function stepContentHtml(step: number, editId?: string, isEmbedded: boole
       <input type="hidden" id="ncsApprovedRegId" value="${regId}">
       
       <section>
-        <div class="flex items-center gap-2 mb-4">
-          <h2 class="text-lg font-black text-slate-800 tracking-tight">훈련이수체계도 핵심 정의</h2>
-          <p class="text-xs text-slate-400 font-medium">선택된 직종의 NCS 능력단위가 이수체계도에 연동됩니다.</p>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div class="flex items-center gap-2">
+            <h2 class="text-lg font-black text-slate-800 tracking-tight">훈련이수체계도 핵심 정의</h2>
+            <p class="text-xs text-slate-400 font-medium">선택된 직종의 NCS 능력단위가 이수체계도에 연동됩니다.</p>
+          </div>
+          <button type="button" id="ncsStep2BtnRefresh" class="px-3.5 py-2 bg-white border border-slate-200 text-slate-600 rounded-xl font-bold text-xs hover:bg-slate-50 transition flex items-center gap-1.5">
+            <i class="fas fa-rotate"></i> NCS 능력단위 새로고침
+          </button>
         </div>
 
         <div class="overflow-hidden rounded-2xl border border-slate-200 shadow-sm bg-white">
