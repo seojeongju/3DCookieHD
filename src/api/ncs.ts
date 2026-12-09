@@ -534,7 +534,7 @@ async function fetchNcsUnitElements(
                 try {
                     const list = await fetchClassificationAllPages(base, key, op, { [pName]: code }, fastOnly ? 3000 : 4500);
                     if (list.length > 0) {
-                        const mapped = mapItems(list);
+                        const mapped = filterElementsForUnit(ncsClCd, mapItems(list));
                         if (mapped.length > 0) {
                             console.log(`[ELEMENTS] Found ${mapped.length} via ${op}(${pName}=${code})`);
                             return mapped;
@@ -558,11 +558,14 @@ async function fetchNcsUnitElements(
             if (res.ok) {
                 const json = await res.json() as any;
                 if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-                    console.log(`[ELEMENTS] Found ${json.data.length} via ODCloud for ${baseCode}`);
-                    return json.data.map((r: any) => ({
+                    const mapped = filterElementsForUnit(ncsClCd, json.data.map((r: any) => ({
                         code: r.COMPE_UNIT_ELEM_CD || r.NCS_CL_ELEM_CD || r.COMPE_ELEM_CD || r.code,
                         name: r.COMPE_UNIT_ELEM_NAME || r.NCS_CL_ELEM_CDNM || r.COMPE_ELEM_NAME || r.name
-                    })).filter((e: any) => e.code && e.name);
+                    })).filter((e: any) => e.code && e.name));
+                    if (mapped.length > 0) {
+                        console.log(`[ELEMENTS] Found ${mapped.length} via ODCloud for ${baseCode}`);
+                        return mapped;
+                    }
                 }
             }
         } catch (e) { console.error('[ELEMENTS] ODCloud fallback failed', e); }
@@ -571,16 +574,22 @@ async function fetchNcsUnitElements(
     // 3. Fallback to static data (Last Resort)
     const candidates = [ncsClCd, baseCode];
     for (const c of candidates) {
-        if (FALLBACK_ELEMENTS[c]) return FALLBACK_ELEMENTS[c];
+        if (FALLBACK_ELEMENTS[c]) {
+            const owned = filterElementsForUnit(ncsClCd, FALLBACK_ELEMENTS[c]);
+            if (owned.length > 0) return owned;
+        }
 
-        // Comprehensive check in Job Fallbacks
+        // 같은 코드의 직무 폴백만 사용. 이름이나 다른 버전 코드로 요소를 가져오지 않는다.
         const jobCode8 = c.substring(0, 8);
         const jobUnits = FALLBACK_NCS_UNITS[jobCode8];
         if (jobUnits) {
-            const match = jobUnits.find(u => u.code === ncsClCd || u.code === baseCode || u.code.replace(/_.*$/, '') === baseCode);
+            const match = jobUnits.find(u => u.code === ncsClCd || u.code === c);
             if (match && match.elements) {
-                console.warn(`[ELEMENTS] Recovered from Job Fallback for ${c}`);
-                return match.elements;
+                const owned = filterElementsForUnit(ncsClCd, match.elements);
+                if (owned.length > 0) {
+                    console.warn(`[ELEMENTS] Recovered from Job Fallback for ${c}`);
+                    return owned;
+                }
             }
         }
     }
@@ -1596,23 +1605,47 @@ async function fetchNcsUnitsByKeyword(
 }
 
 
-/** Fallback 능력단위요소 데이터 - DB/API 실패 시 사용 */
+/** 능력단위 코드에서 숫자부·버전(16v3 등)을 분리 */
+function ncsUnitIdentity(unitCode: string): { digits: string; version: string } {
+    const raw = String(unitCode || '').trim();
+    const m = raw.match(/^(\d{8,12})(?:_([0-9]{2}v[0-9]+))?/i);
+    return {
+        digits: m?.[1] || raw.split('_')[0].replace(/\D/g, ''),
+        version: (m?.[2] || '').toLowerCase(),
+    };
+}
+
+/** 요소 코드가 해당 능력단위·버전에 속하는지. 다른 버전 요소(16v 유닛에 19v 요소)는 거절 */
+function elementBelongsToUnit(elemCode: string, unitCode: string): boolean {
+    const el = String(elemCode || '').trim();
+    const unit = ncsUnitIdentity(unitCode);
+    if (!el || !unit.digits) return false;
+    const em = el.match(/^(\d{8,12})(?:_([0-9]{2}v[0-9]+))?/i);
+    if (!em || em[1] !== unit.digits) return false;
+    const elVer = (em[2] || '').toLowerCase();
+    if (unit.version && elVer && elVer !== unit.version) return false;
+    return true;
+}
+
+function filterElementsForUnit<T extends { code?: string }>(unitCode: string, elements: T[]): T[] {
+    return (elements || []).filter((e) => elementBelongsToUnit(String(e?.code || ''), unitCode));
+}
+
+/** Fallback 능력단위요소 데이터 - DB/API 실패 시 사용. 버전별로 공식 요소만 둔다. */
 const FALLBACK_ELEMENTS: Record<string, { code: string; name: string }[]> = {
     '1501020125_19v3': [
         { code: '1501020125_19v3_01', name: '3D 형상 모델링 준비하기' },
         { code: '1501020125_19v3_02', name: '3D 부품 모델링하기' },
         { code: '1501020125_19v3_03', name: '3D 조립 모델링 및 모델링 검토하기' }
     ],
-    // 구코드(1501020113) — 동일 능력단위「3D형상모델링작업」의 신코드(1501020125) 요소
+    // 16v3 공식 요소 (HRD 훈련 편성: 1501020113_16v3.1 / .2). 19v 요소로 대체하지 않는다.
     '1501020113_16v3': [
-        { code: '1501020125_19v3_01', name: '3D 형상 모델링 준비하기' },
-        { code: '1501020125_19v3_02', name: '3D 부품 모델링하기' },
-        { code: '1501020125_19v3_03', name: '3D 조립 모델링 및 모델링 검토하기' }
+        { code: '1501020113_16v3.1', name: '3D형상모델링 작업 준비하기' },
+        { code: '1501020113_16v3.2', name: '3D형상모델링 작업하기' }
     ],
     '1501020113': [
-        { code: '1501020125_19v3_01', name: '3D 형상 모델링 준비하기' },
-        { code: '1501020125_19v3_02', name: '3D 부품 모델링하기' },
-        { code: '1501020125_19v3_03', name: '3D 조립 모델링 및 모델링 검토하기' }
+        { code: '1501020113_16v3.1', name: '3D형상모델링 작업 준비하기' },
+        { code: '1501020113_16v3.2', name: '3D형상모델링 작업하기' }
     ],
     '1501020123_19v2': [
         { code: '1501020123_19v2_01', name: '2D 도면 작성하기' },
@@ -3267,18 +3300,22 @@ app.get('/approved/registrations/:id/training-system', authMiddleware, requireAd
             const effectiveCode8 = jobCode8 || targetCode;
             let foundAny = false;
 
-            const lookupStaticFallbackElements = (code: string, name: string): { code: string; name: string }[] | undefined => {
+            const lookupStaticFallbackElements = (code: string, _name: string): { code: string; name: string }[] | undefined => {
                 if (code) {
                     const baseCode = code.split('_')[0];
-                    if (FALLBACK_ELEMENTS[code]?.length) return FALLBACK_ELEMENTS[code];
-                    if (FALLBACK_ELEMENTS[baseCode]?.length) return FALLBACK_ELEMENTS[baseCode];
+                    for (const key of [code, baseCode]) {
+                        const list = FALLBACK_ELEMENTS[key];
+                        if (!list?.length) continue;
+                        const owned = filterElementsForUnit(code, list);
+                        if (owned.length > 0) return owned;
+                    }
                 }
                 if (targetCode && FALLBACK_NCS_UNITS[targetCode]) {
-                    const baseCode = code ? code.split('_')[0] : '';
-                    const fbItem = FALLBACK_NCS_UNITS[targetCode].find(
-                        (f) => f.code === code || (baseCode && f.code.split('_')[0] === baseCode) || f.name === name
-                    );
-                    if (fbItem?.elements?.length) return fbItem.elements;
+                    const fbItem = FALLBACK_NCS_UNITS[targetCode].find((f) => f.code === code);
+                    if (fbItem?.elements?.length) {
+                        const owned = filterElementsForUnit(code, fbItem.elements);
+                        if (owned.length > 0) return owned;
+                    }
                 }
                 return undefined;
             };
@@ -3286,7 +3323,8 @@ app.get('/approved/registrations/:id/training-system', authMiddleware, requireAd
             // Helper to add/update item (shared object between levels and elementsFlat)
             const addItem = (name: string, code: string, level: number, elements?: { code: string; name: string }[]) => {
                 const band = mapLevelToBand(level);
-                let resolvedElements = elements && elements.length > 0 ? elements : lookupStaticFallbackElements(code, name);
+                const ownElements = filterElementsForUnit(code, elements || []);
+                let resolvedElements = ownElements.length > 0 ? ownElements : lookupStaticFallbackElements(code, name);
 
                 if (code && codeMap.has(code)) {
                     const existing = codeMap.get(code)!;
@@ -8481,6 +8519,13 @@ const FALLBACK_NCS_UNITS: Record<string, { code: string; name: string; level: nu
                 { code: '1501020123_19v2_01', name: '2D 도면 작성하기' },
                 { code: '1501020123_19v2_02', name: '부품도 상세 기입하기' },
                 { code: '1501020123_19v2_03', name: '도면 부품란 작성하기' }
+            ]
+        },
+        {
+            code: '1501020113_16v3', name: '3D형상모델링작업', level: 2,
+            elements: [
+                { code: '1501020113_16v3.1', name: '3D형상모델링 작업 준비하기' },
+                { code: '1501020113_16v3.2', name: '3D형상모델링 작업하기' }
             ]
         },
         {

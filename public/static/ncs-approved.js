@@ -1288,9 +1288,10 @@
                                             x.elements.forEach(function (el) {
                                                 var elName = (el && typeof el === 'object') ? (el.name || el.code || '') : String(el || '');
                                                 if (!elName) return;
+                                                var elCode = (el && typeof el === 'object' && el.code) ? String(el.code) : '';
                                                 elementsHtml += '<div class="text-[10px] text-slate-400 flex items-start gap-1.5">' +
                                                     '<i class="fas fa-dot-circle text-[6px] mt-1.5 opacity-30"></i>' +
-                                                    '<span class="leading-tight">' + esc(elName) + '</span>' +
+                                                    '<span class="leading-tight">' + (elCode ? '[' + esc(elCode) + '] ' : '') + esc(elName) + '</span>' +
                                                     '</div>';
                                             });
                                             elementsHtml += '</div>';
@@ -1549,7 +1550,10 @@
                     var activeClass = isChecked ? 'bg-white border-blue-500 text-blue-700 ring-2 ring-blue-100 font-bold' : 'bg-white border-slate-200 text-slate-600 hover:border-blue-300';
                     return '<label class="cursor-pointer px-3 py-2 rounded-lg border text-sm transition select-none flex items-center gap-2 ' + activeClass + '">' +
                         '<input type="checkbox" class="ncs-unit-input hidden" value="' + attrEsc(u.code) + '" ' + (isChecked ? 'checked' : '') + '>' +
+                        '<span class="flex flex-col items-start leading-tight">' +
                         '<span>' + esc(u.name) + '</span>' +
+                        (u.code ? '<span class="text-[10px] font-mono text-slate-400">' + esc(u.code) + '</span>' : '') +
+                        '</span>' +
                         '<i class="fas fa-check text-xs ' + (isChecked ? '' : 'hidden') + '"></i>' +
                         '</label>';
                 }).join('') +
@@ -1587,6 +1591,7 @@
                     var elHtml = '<div class="bg-slate-50/50 border border-slate-200 rounded-xl p-3">' +
                         '<div class="flex items-center gap-2 mb-2">' +
                         '<span class="text-xs font-bold text-slate-800 bg-white border border-slate-200 px-2 py-0.5 rounded">' + esc(unit.name) + '</span>' +
+                        (unit.code ? '<span class="text-[10px] font-mono text-slate-400">' + esc(unit.code) + '</span>' : '') +
                         '<span class="text-[10px] text-slate-400">능력단위요소 선택</span>' +
                         '</div>' +
                         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-y-1 gap-x-4 pl-1">';
@@ -1898,10 +1903,23 @@
                 var selected = d.selected || []; // Array of codes
                 var elementsData = d.elements || []; // Array of {code, name, jobNames, elements: []}
 
-                // Build availableUnitsMap
+                // 2단계에서 고른 코드만 3단계에 넣는다.
+                // 같은 이름(3D형상모델링작업)의 16v·19v가 함께 있어도, 선택한 버전만 보여 준다.
+                var selectedSet = {};
+                selected.forEach(function (s) { if (s) selectedSet[s] = true; });
                 elementsData.forEach(function (el) {
-                    if (el && (selected.includes(el.code) || selected.includes(el.name))) {
-                        availableUnitsMap[el.code || el.name] = el;
+                    if (!el) return;
+                    var code = el.code || '';
+                    var name = el.name || '';
+                    if (code && selectedSet[code]) {
+                        availableUnitsMap[code] = el;
+                        return;
+                    }
+                    if (name && selectedSet[name]) {
+                        var otherVersionSelected = elementsData.some(function (other) {
+                            return other && other.name === name && other.code && other.code !== code && selectedSet[other.code];
+                        });
+                        if (!otherVersionSelected) availableUnitsMap[code || name] = el;
                     }
                 });
 
