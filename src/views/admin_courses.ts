@@ -728,10 +728,16 @@ export const adminCoursesListHtml = (sidebar = hrdSidebar('courses-register')) =
                 const res = await fetch('/api/hrd/personnel', { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('token') } });
                 const json = await res.json();
                 if (json.success && json.data && json.data.length) {
+                    const seenNames = new Set();
                     json.data.forEach(function(p) {
+                        const uStatus = String(p.user_status || p.status || '').trim().toLowerCase();
+                        if (uStatus && uStatus !== 'active') return;
+                        const cleanName = String(p.name || '').trim();
+                        if (!cleanName || seenNames.has(cleanName.toLowerCase())) return;
+                        seenNames.add(cleanName.toLowerCase());
                         const opt = document.createElement('option');
                         opt.value = p.user_id || p.id || '';
-                        opt.textContent = (p.name || '') + (p.position ? ' (' + p.position + ')' : '');
+                        opt.textContent = cleanName + (p.position ? ' (' + p.position + ')' : '');
                         teacherSelect.appendChild(opt);
                     });
                 }

@@ -688,7 +688,9 @@ app.get('/:id/timetable/resources', authMiddleware, requireRole('admin', 'teache
     // 3. Instructors (Filtered by assignment)
     let instructors: any[] = [];
     try {
-      const assignedIds = new Set<string | number>();
+      const curriculumInstructorIds = new Set<number>();
+      const timetableInstructorIds = new Set<number>();
+      const assignedIds = new Set<number>();
 
       // A. Fetch from curriculum assignments
       if (registration) {
@@ -701,8 +703,12 @@ app.get('/:id/timetable/resources', authMiddleware, requireRole('admin', 'teache
             try {
               const ids = JSON.parse(r.main_instructor_ids_json);
               if (Array.isArray(ids)) {
-                ids.forEach(id => {
-                  if (id) assignedIds.add(id);
+                ids.forEach((rawId: any) => {
+                  const numId = Number(rawId);
+                  if (Number.isFinite(numId) && numId > 0) {
+                    curriculumInstructorIds.add(numId);
+                    assignedIds.add(numId);
+                  }
                 });
               }
             } catch (e) { }
@@ -716,11 +722,23 @@ app.get('/:id/timetable/resources', authMiddleware, requireRole('admin', 'teache
       ).bind(sessionId).all();
 
       (currentTimetableInstructors.results || []).forEach((r: any) => {
-        if (r.instructor_id) assignedIds.add(r.instructor_id);
+        const numId = Number(r.instructor_id);
+        if (Number.isFinite(numId) && numId > 0) {
+          timetableInstructorIds.add(numId);
+          assignedIds.add(numId);
+        }
       });
 
       // C. Build query based on IDs and session instructor name
-      let instQuery = "SELECT id, name FROM users WHERE role IN ('teacher', 'instructor', 'admin')";
+      let instQuery = `
+        SELECT u.id, TRIM(u.name) AS name, u.role, u.status,
+               i.status AS instructor_status,
+               CASE WHEN i.user_id IS NOT NULL THEN 1 ELSE 0 END AS has_hrd_profile
+        FROM users u
+        LEFT JOIN hrd_instructors i ON i.user_id = u.id
+        WHERE u.role IN ('teacher', 'instructor', 'admin')
+          AND TRIM(COALESCE(u.name, '')) != ''
+      `;
       const params: any[] = [];
 
       if (assignedIds.size > 0 || (session.instructor_name && session.instructor_name.trim())) {
@@ -729,7 +747,7 @@ app.get('/:id/timetable/resources', authMiddleware, requireRole('admin', 'teache
         if (assignedIds.size > 0) {
           const idsArray = Array.from(assignedIds);
           const placeholders = idsArray.map(() => '?').join(',');
-          filterParts.push(`id IN (${placeholders})`);
+          filterParts.push(`u.id IN (${placeholders})`);
           params.push(...idsArray);
         }
 
@@ -738,7 +756,7 @@ app.get('/:id/timetable/resources', authMiddleware, requireRole('admin', 'teache
           const names = session.instructor_name.split(/[,/]/).map(n => n.trim()).filter(n => n);
           if (names.length > 0) {
             const namePlaceholders = names.map(() => '?').join(',');
-            filterParts.push(`name IN (${namePlaceholders})`);
+            filterParts.push(`TRIM(u.name) IN (${namePlaceholders})`);
             params.push(...names);
           }
         }
@@ -748,9 +766,69 @@ app.get('/:id/timetable/resources', authMiddleware, requireRole('admin', 'teache
         }
       }
 
-      instQuery += " ORDER BY name ASC";
+      instQuery += " ORDER BY TRIM(u.name) ASC, u.id ASC";
       const instRows = await DB.prepare(instQuery).bind(...params).all();
-      instructors = instRows.results || [];
+      const rawInstList = (instRows.results || []) as any[];
+
+      // 정지/비활성 계정은 이미 이 시간표에 배정된 경우가 아니면 제외
+      const eligible = rawInstList.filter((row) => {
+        const uid = Number(row.id);
+        if (timetableInstructorIds.has(uid)) return true;
+        const st = String(row.status || '').trim().toLowerCase();
+        return !st || st === 'active';
+      });
+
+      // 동일 강사명 중복 제거 (이미 시간표 배정 > 교과목 배정 > 활성 교강사 프로필 > teacher 역할 > 낮은 ID 우선)
+      const rankRow = (row: any): number => {
+        const uid = Number(row.id);
+        const st = String(row.status || '').trim().toLowerCase();
+        const ist = String(row.instructor_status || '').trim().toLowerCase();
+        let score = 0;
+        if (timetableInstructorIds.has(uid)) score += 1000;
+        if (curriculumInstructorIds.has(uid)) score += 500;
+        if (!st || st === 'active') score += 200;
+        if (Number(row.has_hrd_profile) === 1) score += 100;
+        if (ist === 'active') score += 50;
+        if (row.role === 'teacher' || row.role === 'instructor') score += 20;
+        return score;
+      };
+
+      const byId = new Map<number, any>();
+      const bestByName = new Map<string, any>();
+      for (const row of eligible) {
+        const uid = Number(row.id);
+        if (byId.has(uid)) continue;
+        byId.set(uid, row);
+
+        const nameKey = String(row.name || '').trim().toLowerCase();
+        if (!nameKey) continue;
+        const prev = bestByName.get(nameKey);
+        if (!prev) {
+          bestByName.set(nameKey, row);
+        } else {
+          const prevRank = rankRow(prev);
+          const curRank = rankRow(row);
+          if (curRank > prevRank || (curRank === prevRank && uid < Number(prev.id))) {
+            bestByName.set(nameKey, row);
+          }
+        }
+      }
+
+      // 시간표에 이미 다른 ID로 배정된 동명이인이 있다면 보존하되, 그 외는 이름당 1건만 노출
+      const selectedMap = new Map<number, any>();
+      for (const row of bestByName.values()) {
+        selectedMap.set(Number(row.id), row);
+      }
+      for (const row of eligible) {
+        const uid = Number(row.id);
+        if (timetableInstructorIds.has(uid) && !selectedMap.has(uid)) {
+          selectedMap.set(uid, row);
+        }
+      }
+
+      instructors = Array.from(selectedMap.values())
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko') || Number(a.id) - Number(b.id))
+        .map((row) => ({ id: row.id, name: row.name }));
 
       // Note: If no instructors found, we return empty array instead of all instructors
       // This ensures only assigned instructors appear in the timetable

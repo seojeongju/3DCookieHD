@@ -767,7 +767,16 @@ export const adminLmsTrainingLogsHtml = (sidebar: string = hrdSidebar('courses')
                 var personnelRes = await fetch('/api/hrd/personnel', { headers: { 'Authorization': 'Bearer ' + token } });
                 var personnelJson = await personnelRes.json();
                 if (personnelJson.success && Array.isArray(personnelJson.data)) {
-                    instructorList = (personnelJson.data || []).filter(function(p) { return p && (p.id || p.user_id); }).map(function(p) {
+                    var seenInstNames = {};
+                    instructorList = (personnelJson.data || []).filter(function(p) {
+                        if (!p || !(p.id || p.user_id)) return false;
+                        var uStatus = String(p.user_status || p.status || '').trim().toLowerCase();
+                        if (uStatus && uStatus !== 'active') return false;
+                        var nm = String(p.name || '').trim().toLowerCase();
+                        if (nm && seenInstNames[nm]) return false;
+                        if (nm) seenInstNames[nm] = true;
+                        return true;
+                    }).map(function(p) {
                         return { id: p.id || p.user_id, name: (p.name || '').trim() || ('ID ' + (p.id || p.user_id)) };
                     });
                 }
