@@ -174,6 +174,21 @@ export const adminOpeningDocsHubHtml = (sessionId?: string) => `
                         '<a href="' + esc(printHrefWithQuery(doc, 'autodownload=1')) + '" target="_blank" rel="noopener" class="min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 text-[10px] font-black hover:bg-slate-100 transition"><i class="fas fa-download"></i> HTML</a>' +
                     '</div>';
                 }
+                if ((doc.code === 'D31' || doc.code === 'D32') && d && d.docx) {
+                    return '<div class="grid grid-cols-3 gap-1.5 mt-1.5">' +
+                        '<a href="' + esc(pdfHref) + '" target="_blank" rel="noopener" class="min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200/80 text-[10px] font-black hover:bg-rose-100 transition"><i class="fas fa-file-pdf"></i> PDF</a>' +
+                        '<button type="button" data-dl="' + esc(d.docx) + '" class="js-dl min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200/80 text-[10px] font-black hover:bg-blue-100 transition"><i class="fas fa-file-word"></i> Word</button>' +
+                        '<a href="' + esc(printHrefWithQuery(doc, 'autodownload=1')) + '" target="_blank" rel="noopener" class="min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 text-[10px] font-black hover:bg-slate-100 transition"><i class="fas fa-download"></i> HTML</a>' +
+                    '</div>';
+                }
+                if ((doc.code === 'D70' || doc.code === 'D80') && d && d.docx) {
+                    return '<div class="grid grid-cols-2 gap-1.5 mt-1.5">' +
+                        '<a href="' + esc(pdfHref) + '" target="_blank" rel="noopener" class="min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200/80 text-[10px] font-black hover:bg-rose-100 transition"><i class="fas fa-file-pdf"></i> PDF</a>' +
+                        '<button type="button" data-dl="' + esc(d.docx) + '" class="js-dl min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200/80 text-[10px] font-black hover:bg-blue-100 transition"><i class="fas fa-file-word"></i> Word</button>' +
+                        (d.xlsx ? '<button type="button" data-dl="' + esc(d.xlsx) + '" class="js-dl min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-black hover:bg-emerald-100 transition"><i class="fas fa-file-excel"></i> Excel</button>' : '') +
+                        '<a href="' + esc(printHrefWithQuery(doc, 'autodownload=1')) + '" target="_blank" rel="noopener" class="min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 text-[10px] font-black hover:bg-slate-100 transition"><i class="fas fa-download"></i> HTML</a>' +
+                    '</div>';
+                }
                 return '<div class="grid grid-cols-2 gap-1.5 mt-1.5">' +
                     '<a href="' + esc(pdfHref) + '" target="_blank" rel="noopener" class="min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200/80 text-[10px] font-black hover:bg-rose-100 transition"><i class="fas fa-file-pdf"></i> PDF 다운로드</a>' +
                     '<a href="' + esc(printHrefWithQuery(doc, 'autodownload=1')) + '" target="_blank" rel="noopener" class="min-h-[36px] inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-slate-50 text-slate-700 border border-slate-200 text-[10px] font-black hover:bg-slate-100 transition"><i class="fas fa-download"></i> HTML</a>' +
@@ -407,6 +422,9 @@ function openingDocPrintShell(title: string, bodyScript: string) {
         .btn-pdf { background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; }
         .btn-pdf:hover { background: #ffe4e6; }
         .btn-pdf:disabled { opacity: .65; cursor: wait; }
+        .btn-docx { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+        .btn-docx:hover { background: #dbeafe; }
+        .btn-docx:disabled { opacity: .65; cursor: wait; }
         .btn-fund-all { background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
         .btn-fund-gov { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
         .btn-fund-gen { background: #f8fafc; color: #64748b; border: 1px solid #e2e8f0; }
@@ -581,6 +599,7 @@ function openingDocPrintShell(title: string, bodyScript: string) {
     <div class="toolbar no-print">
         <button type="button" class="btn-print" onclick="window.print()"><i class="fas fa-print"></i> 인쇄하기</button>
         <button type="button" class="btn-pdf" id="btnDlPdf"><i class="fas fa-file-pdf"></i> PDF 저장</button>
+        <button type="button" class="btn-docx" id="btnDlDocx" style="display:none"><i class="fas fa-file-word"></i> Word 저장</button>
         <button type="button" class="btn-html" id="btnDlHtml"><i class="fas fa-download"></i> HTML 저장</button>
         <button type="button" class="btn-xlsx" id="btnDlXlsx" style="display:none"><i class="fas fa-file-excel"></i> Excel</button>
         <button type="button" class="btn-gsheet" id="btnDlGsheet" style="display:none"><i class="fas fa-table"></i> 구글시트</button>
@@ -1448,6 +1467,7 @@ const sharedPrintHelpers = `
         function wireDownloadButtons(sessionId, docCode) {
             var htmlBtn = document.getElementById('btnDlHtml');
             var pdfBtn = document.getElementById('btnDlPdf');
+            var docxBtn = document.getElementById('btnDlDocx');
             var xlsxBtn = document.getElementById('btnDlXlsx');
             var gsheetBtn = document.getElementById('btnDlGsheet');
             if (htmlBtn) htmlBtn.onclick = function() {
@@ -1461,13 +1481,31 @@ const sharedPrintHelpers = `
                     alert(e.message || 'PDF 저장 실패');
                 });
             };
-            if (docCode === 'D02' || docCode === 'D03') {
+            if (docCode === 'D31' || docCode === 'D32' || docCode === 'D70' || docCode === 'D80') {
+                if (docxBtn) {
+                    docxBtn.style.display = '';
+                    docxBtn.onclick = function() {
+                        var prev = docxBtn.innerHTML;
+                        docxBtn.disabled = true;
+                        docxBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Word 생성 중…';
+                        downloadDocFile(sessionId, docCode, 'docx')
+                            .catch(function(e) { alert(e.message || 'Word 다운로드 실패'); })
+                            .finally(function() {
+                                docxBtn.disabled = false;
+                                docxBtn.innerHTML = prev;
+                            });
+                    };
+                }
+            }
+            if (docCode === 'D02' || docCode === 'D03' || docCode === 'D70' || docCode === 'D80') {
                 if (xlsxBtn) {
                     xlsxBtn.style.display = '';
                     xlsxBtn.onclick = function() {
                         downloadDocFile(sessionId, docCode, 'xlsx').catch(function(e) { alert(e.message || '다운로드 실패'); });
                     };
                 }
+            }
+            if (docCode === 'D02' || docCode === 'D03') {
                 if (gsheetBtn) {
                     gsheetBtn.style.display = '';
                     gsheetBtn.onclick = function() {

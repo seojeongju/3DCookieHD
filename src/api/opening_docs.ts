@@ -26,6 +26,17 @@ import {
   extractAbilityUnitLabel,
 } from '../lib/opening_docs_hrd_timetable';
 import { buildD03Csv, buildD03Workbook } from '../lib/opening_docs_d03_xlsx';
+import {
+  buildOrientationDocx,
+  detectImageFormat,
+  type OrientationDocImage,
+} from '../lib/opening_docs_orientation_docx';
+import {
+  buildD70Docx,
+  buildD70Workbook,
+  buildD80Docx,
+  buildD80Workbook,
+} from '../lib/opening_docs_ledgers_export';
 
 const openingDocs = new Hono<{ Bindings: Bindings }>();
 const requireStaff = requireRole('admin', 'teacher', 'instructor');
@@ -89,7 +100,11 @@ function minutesBetween(a: { h: number; m: number }, b: { h: number; m: number }
 }
 
 /** OT 출결 규칙 문구용 — 수업 시작/종료 기준 */
-function buildAttendanceRules(timeStart: string | null, timeEnd: string | null) {
+function buildAttendanceRules(
+  timeStart: string | null,
+  timeEnd: string | null,
+  dailyHours?: number | null
+) {
   const start = parseHm(timeStart) || { h: 18, m: 30 };
   const end = parseHm(timeEnd) || { h: 22, m: 30 };
   const durationMin = Math.max(minutesBetween(start, end), 60);
@@ -97,9 +112,13 @@ function buildAttendanceRules(timeStart: string | null, timeEnd: string | null) 
   const mid = addMinutes(start, half);
   const lateOk = addMinutes(start, 10);
   const earlyOk = addMinutes(end, -10);
-  const outingLimitHours = Math.max(1, Math.floor(durationMin / 120));
+  const effectiveHours =
+    dailyHours != null && Number.isFinite(Number(dailyHours)) && Number(dailyHours) > 0
+      ? Math.round(Number(dailyHours) * 10) / 10
+      : Math.round(durationMin / 60);
+  const outingLimitHours = Math.max(1, Math.floor((effectiveHours * 60) / 120));
   return {
-    normal_time_label: `${String(start.h).padStart(2, '0')}:${String(start.m).padStart(2, '0')} ~ ${String(end.h).padStart(2, '0')}:${String(end.m).padStart(2, '0')} ( ${Math.round(durationMin / 60)}시간 )`,
+    normal_time_label: `${String(start.h).padStart(2, '0')}:${String(start.m).padStart(2, '0')} ~ ${String(end.h).padStart(2, '0')}:${String(end.m).padStart(2, '0')} ( ${effectiveHours}시간 )`,
     late_rule: `${formatHmKorean(lateOk.h, lateOk.m)}까지 입실 시 정상, ${formatHmKorean(addMinutes(lateOk, 1).h, addMinutes(lateOk, 1).m)}부터 ${formatHmKorean(mid.h, mid.m)}까지 지각, 이후 입실 시 결석(50%미만)`,
     early_rule: `${formatHmKorean(earlyOk.h, earlyOk.m)}부터 퇴실 시 정상, ${formatHmKorean(addMinutes(mid, 1).h, addMinutes(mid, 1).m)}부터 ${formatHmKorean(addMinutes(earlyOk, -1).h, addMinutes(earlyOk, -1).m)} 사이 조퇴, 이전 퇴실 시 결석(50%미만)`,
     outing_rule: `총 외출시간이 ${outingLimitHours}시간을 초과하면 결석`,
@@ -761,12 +780,22 @@ async function buildSessionDocContext(DB: D1Database, sessionId: number, header:
   );
   const trainingDays = datesToTrainingDayLabels(trainingDates);
   const unitPeriods = buildUnitPeriods(trainingDates, header.training_start_date, header.training_end_date);
-  const attendanceRules = buildAttendanceRules(header.training_time_start, header.training_time_end);
   const dayCount = trainingDates.length || header.total_days || 0;
   const hourCount =
     header.total_hours ||
     (header.daily_hours && dayCount ? Math.round(Number(header.daily_hours) * dayCount) : null) ||
     (dayCount ? dayCount * 4 : null);
+  const resolvedDailyHours =
+    header.daily_hours && Number(header.daily_hours) > 0
+      ? Number(header.daily_hours)
+      : dayCount > 0 && hourCount && hourCount > 0
+        ? Math.round((hourCount / dayCount) * 10) / 10
+        : null;
+  const attendanceRules = buildAttendanceRules(
+    header.training_time_start,
+    header.training_time_end,
+    resolvedDailyHours
+  );
   const textbookNames = await loadTextbookNames(DB, header.textbook_ids_json);
   const timetableRows = await loadTimetableSlotRows(DB, sessionId);
   const periodConfigs = await loadPeriodConfigs(DB, sessionId);
@@ -838,6 +867,37 @@ function safeDownloadFilename(base: string, ext: string): string {
   return `${cleaned}.${ext}`;
 }
 
+async function fetchStaticDocImage(
+  reqUrl: string,
+  assetPathOrUrl: string,
+  widthPx: number,
+  heightPx: number,
+  assetsBinding?: { fetch: (input: RequestInfo | URL) => Promise<Response> }
+): Promise<OrientationDocImage | null> {
+  try {
+    const targetUrl = new URL(assetPathOrUrl, reqUrl).toString();
+    let res: Response;
+    if (assetsBinding && typeof assetsBinding.fetch === 'function' && targetUrl.startsWith(new URL(reqUrl).origin)) {
+      res = await assetsBinding.fetch(targetUrl);
+    } else {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3000);
+      try {
+        res = await fetch(targetUrl, { signal: ctrl.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const ext = detectImageFormat(bytes);
+    if (!ext) return null;
+    return { data: bytes, ext, widthPx, heightPx };
+  } catch {
+    return null;
+  }
+}
+
 /** GET /api/opening-docs/catalog — 서류 목록 정의 */
 openingDocs.get('/catalog', authMiddleware, requireStaff, (c) => {
   return successResponse(c, OPENING_DOCS);
@@ -894,9 +954,20 @@ openingDocs.get('/:sessionId/pack', authMiddleware, requireStaff, async (c) => {
                 gsheet: openingDocDownloadPath(sessionId, doc.code, 'gsheet', fundForDl),
                 html: openingDocDownloadPath(sessionId, doc.code, 'html', fundForDl),
               }
-            : {
-                html: openingDocDownloadPath(sessionId, doc.code, 'html', fundForDl),
-              }
+            : doc.code === 'D31' || doc.code === 'D32'
+              ? {
+                  docx: openingDocDownloadPath(sessionId, doc.code, 'docx', fundForDl),
+                  html: openingDocDownloadPath(sessionId, doc.code, 'html', fundForDl),
+                }
+              : doc.code === 'D70' || doc.code === 'D80'
+                ? {
+                    docx: openingDocDownloadPath(sessionId, doc.code, 'docx', fundForDl),
+                    xlsx: openingDocDownloadPath(sessionId, doc.code, 'xlsx', fundForDl),
+                    html: openingDocDownloadPath(sessionId, doc.code, 'html', fundForDl),
+                  }
+                : {
+                    html: openingDocDownloadPath(sessionId, doc.code, 'html', fundForDl),
+                  }
           : doc.status === 'link' && external
             ? { link: external }
             : null;
@@ -1104,6 +1175,177 @@ openingDocs.get('/:sessionId/docs/:docCode/download', authMiddleware, requireSta
           'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
           'Cache-Control': 'no-store',
           'X-Google-Sheets-Hint': 'File > Import > Upload in Google Sheets',
+        },
+      });
+    }
+
+    if ((docCode === 'D31' || docCode === 'D32') && (format === 'docx' || format === 'word' || format === 'doc')) {
+      const assetsBinding = (c.env as unknown as { ASSETS?: { fetch: (u: RequestInfo | URL) => Promise<Response> } }).ASSETS;
+      const logoSrc = (header.logo_url && String(header.logo_url).trim()) || DEFAULT_LOGO_URL;
+      const [logoImg, fireImg, evacImg] = await Promise.all([
+        fetchStaticDocImage(c.req.url, logoSrc, 90, 36, assetsBinding),
+        fetchStaticDocImage(c.req.url, '/static/fire-extinguisher-guide.png', 500, 110, assetsBinding),
+        fetchStaticDocImage(c.req.url, '/static/evacuation-map-room1.jpg', 500, 320, assetsBinding),
+      ]);
+
+      const buf = buildOrientationDocx({
+        collect: docCode === 'D31',
+        institution_name: header.institution_name,
+        course_name: header.course_name,
+        session_number: header.session_number,
+        training_start_date: header.training_start_date,
+        training_end_date: header.training_end_date,
+        training_time_start: header.training_time_start,
+        training_time_end: header.training_time_end,
+        training_day_count: ctx.dayCount,
+        training_hour_count: ctx.hourCount,
+        daily_hours: header.daily_hours,
+        unit_periods: ctx.unitPeriods,
+        attendance_rules: ctx.attendanceRules,
+        evaluation_schedule: ctx.evaluationSchedule,
+        images: {
+          logo: logoImg,
+          fireGuide: fireImg,
+          evacMap: evacImg,
+        },
+      });
+
+      const titleBase = [
+        header.course_name || '과정',
+        header.session_number != null ? `${header.session_number}차` : '',
+        def.title,
+      ]
+        .filter(Boolean)
+        .join('_');
+      const filename = safeDownloadFilename(titleBase, 'docx');
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    if (docCode === 'D70' && (format === 'docx' || format === 'word' || format === 'doc')) {
+      const assetsBinding = (c.env as unknown as { ASSETS?: { fetch: (u: RequestInfo | URL) => Promise<Response> } }).ASSETS;
+      const logoSrc = (header.logo_url && String(header.logo_url).trim()) || DEFAULT_LOGO_URL;
+      const logoImg = await fetchStaticDocImage(c.req.url, logoSrc, 90, 36, assetsBinding);
+      const buf = buildD70Docx({
+        institution_name: header.institution_name,
+        course_name: header.course_name,
+        session_number: header.session_number,
+        training_start_date: header.training_start_date,
+        training_end_date: header.training_end_date,
+        textbook_names: ctx.textbookNames,
+        trainees,
+        logo: logoImg,
+      });
+      const titleBase = [
+        header.course_name || '과정',
+        header.session_number != null ? `${header.session_number}차` : '',
+        def.title,
+      ]
+        .filter(Boolean)
+        .join('_');
+      const filename = safeDownloadFilename(titleBase, 'docx');
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    if (docCode === 'D70' && (format === 'xlsx' || format === 'excel')) {
+      const buf = buildD70Workbook({
+        institution_name: header.institution_name,
+        course_name: header.course_name,
+        session_number: header.session_number,
+        training_start_date: header.training_start_date,
+        training_end_date: header.training_end_date,
+        textbook_names: ctx.textbookNames,
+        trainees,
+      });
+      const titleBase = [
+        header.course_name || '과정',
+        header.session_number != null ? `${header.session_number}차` : '',
+        def.title,
+      ]
+        .filter(Boolean)
+        .join('_');
+      const filename = safeDownloadFilename(titleBase, 'xlsx');
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    if (docCode === 'D80' && (format === 'docx' || format === 'word' || format === 'doc')) {
+      const assetsBinding = (c.env as unknown as { ASSETS?: { fetch: (u: RequestInfo | URL) => Promise<Response> } }).ASSETS;
+      const logoSrc = (header.logo_url && String(header.logo_url).trim()) || DEFAULT_LOGO_URL;
+      const logoImg = await fetchStaticDocImage(c.req.url, logoSrc, 90, 36, assetsBinding);
+      const buf = buildD80Docx({
+        institution_name: header.institution_name,
+        course_name: header.course_name,
+        session_number: header.session_number,
+        training_start_date: header.training_start_date,
+        training_end_date: header.training_end_date,
+        sd_material_label: '3D프린터운용기능사 출력 연습용 SD카드 (마이크로 sd포함)',
+        trainees,
+        training_days: ctx.trainingDays,
+        logo: logoImg,
+      });
+      const titleBase = [
+        header.course_name || '과정',
+        header.session_number != null ? `${header.session_number}차` : '',
+        def.title,
+      ]
+        .filter(Boolean)
+        .join('_');
+      const filename = safeDownloadFilename(titleBase, 'docx');
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    if (docCode === 'D80' && (format === 'xlsx' || format === 'excel')) {
+      const buf = buildD80Workbook({
+        institution_name: header.institution_name,
+        course_name: header.course_name,
+        session_number: header.session_number,
+        training_start_date: header.training_start_date,
+        training_end_date: header.training_end_date,
+        sd_material_label: '3D프린터운용기능사 출력 연습용 SD카드 (마이크로 sd포함)',
+        trainees,
+        training_days: ctx.trainingDays,
+      });
+      const titleBase = [
+        header.course_name || '과정',
+        header.session_number != null ? `${header.session_number}차` : '',
+        def.title,
+      ]
+        .filter(Boolean)
+        .join('_');
+      const filename = safeDownloadFilename(titleBase, 'xlsx');
+      return new Response(buf, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+          'Cache-Control': 'no-store',
         },
       });
     }
