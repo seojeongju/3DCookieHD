@@ -65,7 +65,16 @@ export interface Campus {
 }
 
 // Course 관련 타입
-export type CourseStatus = 'active' | 'closed' | 'full';
+export type CourseStatus =
+  | 'active'
+  | 'closed'
+  | 'full'
+  | 'open'
+  | 'upcoming'
+  | 'recruiting'
+  | 'in_progress'
+  | 'always_open'
+  | 'completed';
 
 export interface Course {
   id: number;
@@ -250,7 +259,7 @@ export interface CourseFilter {
   category?: string;
   region?: string;
   campus_id?: number;
-  status?: CourseStatus;
+  status?: CourseStatus | 'running';
   min_price?: number;
   max_price?: number;
   search?: string;

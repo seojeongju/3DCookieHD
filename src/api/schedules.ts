@@ -246,6 +246,7 @@ app.get('/integrated', authMiddleware, requireRole('admin', 'teacher', 'instruct
         training_start_date: string | null;
         training_end_date: string | null;
         registered_at: string | null;
+        lms_course_id: number | null;
         course_name: string | null;
       }>();
 

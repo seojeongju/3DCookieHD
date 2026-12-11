@@ -82,7 +82,7 @@ app.post('/', authMiddleware, requireAdmin, async (c) => {
       title?: string;
       category?: string;
       sort_order?: number;
-      post_id?: number | null;
+      post_id?: number | string | null;
     }>();
 
     const postIdRaw = body.post_id;

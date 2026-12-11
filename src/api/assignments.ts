@@ -143,9 +143,12 @@ app.post('/:assignmentId/submit', async (c) => {
 
         // 마감일 확인
         const assignment = await c.env.DB.prepare('SELECT due_date FROM assignments WHERE id = ?')
-            .bind(assignmentId).first();
+            .bind(assignmentId).first<{ due_date: string | null }>();
+        if (!assignment) {
+            return c.json({ success: false, error: '과제를 찾을 수 없습니다' }, 404);
+        }
 
-        const isLate = new Date() > new Date(assignment.due_date as string);
+        const isLate = assignment.due_date ? new Date() > new Date(assignment.due_date) : false;
         const status = isLate ? 'late' : 'submitted';
 
         // 기존 제출 확인

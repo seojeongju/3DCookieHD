@@ -53,10 +53,12 @@ app.post('/calculate/:studentId/:courseId', async (c) => {
             FROM attendance_qr_checkins ac
             JOIN attendance_qr_sessions s ON ac.session_id = s.id
             WHERE ac.student_id = ? AND s.course_id = ?
-        `).bind(studentId, courseId).first();
+        `).bind(studentId, courseId).first<{ total_sessions: number; attended: number }>();
 
-        const attendanceRate = attendanceData && attendanceData.total_sessions > 0
-            ? (attendanceData.attended / attendanceData.total_sessions) * 100
+        const totalSessions = Number(attendanceData?.total_sessions || 0);
+        const attendedCount = Number(attendanceData?.attended || 0);
+        const attendanceRate = totalSessions > 0
+            ? (attendedCount / totalSessions) * 100
             : 0;
 
         // 과제 완료율 계산
@@ -67,10 +69,12 @@ app.post('/calculate/:studentId/:courseId', async (c) => {
             FROM assignments a
             LEFT JOIN assignment_submissions s ON a.id = s.assignment_id AND s.student_id = ?
             WHERE a.course_id = ?
-        `).bind(studentId, courseId).first();
+        `).bind(studentId, courseId).first<{ total_assignments: number; submitted: number }>();
 
-        const assignmentRate = assignmentData && assignmentData.total_assignments > 0
-            ? (assignmentData.submitted / assignmentData.total_assignments) * 100
+        const totalAssignments = Number(assignmentData?.total_assignments || 0);
+        const submittedCount = Number(assignmentData?.submitted || 0);
+        const assignmentRate = totalAssignments > 0
+            ? (submittedCount / totalAssignments) * 100
             : 0;
 
         // 시험 완료율 계산 (Mock)

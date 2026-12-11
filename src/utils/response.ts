@@ -3,6 +3,7 @@
 // ============================================
 
 import type { Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { ApiResponse, PaginatedResponse } from '../types';
 
 /**
@@ -14,7 +15,7 @@ export function successResponse<T>(c: Context, data: T, message?: string, status
     data,
     message
   };
-  return c.json(response, status);
+  return c.json(response, status as ContentfulStatusCode);
 }
 
 /**
@@ -25,7 +26,7 @@ export function errorResponse(c: Context, error: string, status: number = 400) {
     success: false,
     error
   };
-  return c.json(response, status);
+  return c.json(response, status as ContentfulStatusCode);
 }
 
 /**

@@ -2821,7 +2821,14 @@ app.get('/training-logs/summary', authMiddleware, async (c) => {
                     }
                 }
 
-                const statusLabel = { recruiting: '모집중', in_progress: '진행중', completed: '마감', closed: '종료', always_open: '상시모집' }[session.status] || session.status;
+                const statusMap: Record<string, string> = {
+                    recruiting: '모집중',
+                    in_progress: '진행중',
+                    completed: '마감',
+                    closed: '종료',
+                    always_open: '상시모집',
+                };
+                const statusLabel = statusMap[String(session.status || '')] || session.status;
                 const assigned_hours = session.assigned_hours != null ? Number(session.assigned_hours) : 0;
 
                 return {

@@ -199,7 +199,8 @@ function zipStore(files: { name: string; data: Uint8Array }[]): ArrayBuffer {
     u16(0),
   ]);
 
-  return concatBytes([...locals, centralDir, end]).buffer;
+  const merged = concatBytes([...locals, centralDir, end]);
+  return merged.buffer.slice(merged.byteOffset, merged.byteOffset + merged.byteLength) as ArrayBuffer;
 }
 
 type StyleKey = string;

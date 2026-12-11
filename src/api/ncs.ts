@@ -558,10 +558,13 @@ async function fetchNcsUnitElements(
             if (res.ok) {
                 const json = await res.json() as any;
                 if (json.data && Array.isArray(json.data) && json.data.length > 0) {
-                    const mapped = filterElementsForUnit(ncsClCd, json.data.map((r: any) => ({
-                        code: r.COMPE_UNIT_ELEM_CD || r.NCS_CL_ELEM_CD || r.COMPE_ELEM_CD || r.code,
-                        name: r.COMPE_UNIT_ELEM_NAME || r.NCS_CL_ELEM_CDNM || r.COMPE_ELEM_NAME || r.name
-                    })).filter((e: any) => e.code && e.name));
+                    const rawMapped: { code: string; name: string }[] = json.data
+                        .map((r: any) => ({
+                            code: String(r.COMPE_UNIT_ELEM_CD || r.NCS_CL_ELEM_CD || r.COMPE_ELEM_CD || r.code || ''),
+                            name: String(r.COMPE_UNIT_ELEM_NAME || r.NCS_CL_ELEM_CDNM || r.COMPE_ELEM_NAME || r.name || '')
+                        }))
+                        .filter((e: { code: string; name: string }) => Boolean(e.code && e.name));
+                    const mapped = filterElementsForUnit(ncsClCd, rawMapped);
                     if (mapped.length > 0) {
                         console.log(`[ELEMENTS] Found ${mapped.length} via ODCloud for ${baseCode}`);
                         return mapped;
@@ -5852,8 +5855,8 @@ app.get('/approved/facilities', authMiddleware, requireAdmin, async (c) => {
     try {
         const { results } = await c.env.DB.prepare(
             'SELECT id, name FROM hrd_facilities ORDER BY name ASC'
-        ).all();
-        return c.json({ success: true, data: (results || []).map((r: { id: number; name: string }) => ({ id: r.id, name: r.name, room_number: null })) });
+        ).all<{ id: number; name: string }>();
+        return c.json({ success: true, data: (results || []).map((r) => ({ id: r.id, name: r.name, room_number: null })) });
     } catch (e) {
         console.error('ncs approved facilities get:', e);
         return c.json({ success: false, error: '시설 목록 조회 실패' }, 500);
@@ -6247,7 +6250,7 @@ async function resolveLmsSubjectPlans(
             SELECT DISTINCT subject_id FROM session_timetable
             WHERE session_id = ? AND subject_id IS NOT NULL AND (is_excluded IS NULL OR is_excluded = 0)
         `).bind(timetableSessionId).all();
-        const ttIds = (ttDistinct?.results || [])
+        const ttIds: number[] = (ttDistinct?.results || [])
             .map((r: any) => r.subject_id)
             .filter((id: any) => id != null && Number.isFinite(Number(id)))
             .map((id: any) => Number(id));

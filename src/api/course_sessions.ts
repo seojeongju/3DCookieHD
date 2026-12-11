@@ -1692,7 +1692,9 @@ app.post('/:id/enrollments/send-pin', authMiddleware, requireRole('admin', 'teac
   try {
     const id = parseInt(c.req.param('id'), 10);
     if (isNaN(id)) return c.json({ success: false, error: '잘못된 회차 ID' }, 400);
-    const body = await c.req.json().catch(() => ({} as { user_ids?: number[] }));
+    const body: { user_ids?: (number | string)[] } = await c.req
+      .json<{ user_ids?: (number | string)[] }>()
+      .catch(() => ({}));
     const { DB } = c.env;
     const session = await DB.prepare(
       `SELECT s.id, s.session_number, s.session_name, s.access_code, a.name as course_name
@@ -1704,7 +1706,9 @@ app.post('/:id/enrollments/send-pin', authMiddleware, requireRole('admin', 'teac
     const pin = String(session.access_code || '').trim();
     if (!pin) return c.json({ success: false, error: '이 회차에 접근 인증 코드(PIN)가 없습니다. 먼저 PIN을 저장하세요.' }, 400);
 
-    const filterIds = Array.isArray(body.user_ids) ? body.user_ids.map((n) => parseInt(String(n), 10)).filter((n) => !isNaN(n)) : [];
+    const filterIds = Array.isArray(body.user_ids)
+      ? body.user_ids.map((n: number | string) => parseInt(String(n), 10)).filter((n: number) => !isNaN(n))
+      : [];
     let sql = `SELECT u.id, u.name, u.email
                FROM course_session_enrollments e
                INNER JOIN users u ON u.id = e.user_id

@@ -674,7 +674,7 @@ app.post('/', async (c) => {
         return c.json({ success: false, error: '해당 작성자는 이 과정에 이미 리뷰가 있습니다' }, 400);
       }
 
-      if (user.role !== 'admin') {
+      if (!user || user.role !== 'admin') {
         const legacyOk = await DB.prepare(`
           SELECT 1 as ok FROM enrollments
           WHERE user_id = ? AND course_id = ? AND status = 'approved'
