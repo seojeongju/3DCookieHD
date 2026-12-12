@@ -346,14 +346,21 @@ cbt.get('/questions', authMiddleware, async (c) => {
             SELECT 
                 eq.id, eq.exam_id, eq.question_text, eq.question_type,
                 eq.options, eq.correct_answer, eq.points, eq.order_index,
-                eq.ncs_ability_unit_code, eq.ncs_ability_unit_name,
+                eq.ncs_ability_unit_code, eq.ncs_ability_unit_name, eq.curriculum_id,
                 e.title as exam_title, e.course_id, e.start_time as exam_start_time, e.end_time as exam_end_time,
                 qb.difficulty,
-                COALESCE(qb.category, ns.name) as category
+                COALESCE(
+                    NULLIF(TRIM(eq.ncs_ability_unit_name), ''),
+                    CASE WHEN qb.category IS NOT NULL AND TRIM(qb.category) <> '' AND LOWER(TRIM(qb.category)) <> 'general' THEN TRIM(qb.category) ELSE NULL END,
+                    NULLIF(TRIM(ns.name), ''),
+                    NULLIF(TRIM(qb.ncs_ability_unit_name), ''),
+                    NULLIF(TRIM(curr.name), '')
+                ) as category
             FROM exam_questions eq
             JOIN exams e ON eq.exam_id = e.id
             LEFT JOIN question_bank qb ON qb.id = eq.question_bank_id
             LEFT JOIN question_bank_ncs_subjects ns ON ns.id = qb.ncs_subject_id
+            LEFT JOIN ncs_approved_curriculum curr ON curr.id = COALESCE(eq.curriculum_id, qb.curriculum_id)
             WHERE 1=1
         `;
         const params: any[] = [];
@@ -412,7 +419,13 @@ cbt.get('/question-bank', authMiddleware, async (c) => {
             const ncsSubjectIdParam = c.req.query('ncs_subject_id');
             let sql = `
                 SELECT qb.id, qb.question_text, qb.question_type, qb.options, qb.correct_answer,
-                    qb.difficulty, qb.category, qb.points, qb.ncs_subject_id, qb.created_at,
+                    qb.difficulty,
+                    COALESCE(
+                        CASE WHEN qb.category IS NOT NULL AND TRIM(qb.category) <> '' AND LOWER(TRIM(qb.category)) <> 'general' THEN TRIM(qb.category) ELSE NULL END,
+                        NULLIF(TRIM(ns.name), ''),
+                        NULLIF(TRIM(qb.ncs_ability_unit_name), '')
+                    ) AS category,
+                    qb.points, qb.ncs_subject_id, qb.ncs_ability_unit_code, qb.ncs_ability_unit_name, qb.created_at,
                     ns.name AS ncs_subject_name
                 FROM question_bank qb
                 LEFT JOIN question_bank_ncs_subjects ns ON ns.id = qb.ncs_subject_id
@@ -756,6 +769,8 @@ cbt.post('/questions', authMiddleware, async (c) => {
             options,        // 객관식 보기 (JSON 배열 or 문자열)
             correct_answer,
             points = 1,
+            difficulty,
+            category,
             ncs_ability_unit_code,
             ncs_ability_unit_name,
             curriculum_id,
@@ -799,6 +814,23 @@ cbt.post('/questions', authMiddleware, async (c) => {
             ? JSON.stringify(options)
             : (typeof options === 'string' ? options : null);
 
+        const cleanUnitCode = ncs_ability_unit_code ? String(ncs_ability_unit_code).trim() : null;
+        const cleanUnitName = ncs_ability_unit_name ? String(ncs_ability_unit_name).trim() : null;
+        const rawCat = category ? String(category).trim() : '';
+        const resolvedCategory =
+            cleanUnitName ||
+            (rawCat && rawCat.toLowerCase() !== 'general' ? rawCat : null);
+        const resolvedDifficulty =
+            difficulty && ['low', 'medium', 'high'].includes(String(difficulty).toLowerCase())
+                ? String(difficulty).toLowerCase()
+                : null;
+        let resolvedCurriculumId: number | null =
+            curriculum_id != null && !Number.isNaN(Number(curriculum_id)) ? Number(curriculum_id) : null;
+        if (resolvedCurriculumId == null && cleanUnitCode && cleanUnitCode.startsWith('CURR-')) {
+            const parsedCurr = parseInt(cleanUnitCode.slice(5), 10);
+            if (!Number.isNaN(parsedCurr) && parsedCurr > 0) resolvedCurriculumId = parsedCurr;
+        }
+
         // 1) 전역 문제은행(question_bank)에 먼저 등록 → LMS에서 만든 문제도 문제은행에 자동 반영
         await c.env.DB.prepare(`
             INSERT INTO question_bank (
@@ -812,12 +844,12 @@ cbt.post('/questions', authMiddleware, async (c) => {
             question_type || 'multiple_choice',
             optionsStr,
             correct_answer || null,
-            null, // difficulty
-            null, // category
+            resolvedDifficulty,
+            resolvedCategory,
             points,
-            ncs_ability_unit_code || null,
-            ncs_ability_unit_name || null,
-            curriculum_id || null
+            cleanUnitCode,
+            cleanUnitName || resolvedCategory,
+            resolvedCurriculumId
         ).run();
 
         const bankRow: any = await c.env.DB.prepare('SELECT id FROM question_bank ORDER BY id DESC LIMIT 1').first();
@@ -842,9 +874,9 @@ cbt.post('/questions', authMiddleware, async (c) => {
             correct_answer || null,
             points,
             nextOrder,
-            ncs_ability_unit_code || null,
-            ncs_ability_unit_name || null,
-            curriculum_id || null,
+            cleanUnitCode,
+            cleanUnitName || resolvedCategory,
+            resolvedCurriculumId,
             source_course_id || null,
             source_exam_id || null
         ).run();
@@ -869,22 +901,116 @@ cbt.patch('/questions/:id', authMiddleware, async (c) => {
             options?: string | string[];
             correct_answer?: string | null;
             points?: number;
+            difficulty?: string | null;
+            ncs_ability_unit_code?: string | null;
+            ncs_ability_unit_name?: string | null;
+            curriculum_id?: number | null;
         };
         if (body.question_text != null) {
             const optionsStr = Array.isArray(body.options)
                 ? JSON.stringify(body.options)
                 : (typeof body.options === 'string' ? body.options : null);
-            await c.env.DB.prepare(`
-                UPDATE exam_questions SET question_text = ?, question_type = ?, options = ?, correct_answer = ?, points = ?
-                WHERE id = ?
-            `).bind(
-                body.question_text,
-                body.question_type || 'multiple_choice',
-                optionsStr,
-                body.correct_answer ?? null,
-                body.points ?? 1,
-                id
-            ).run();
+
+            const hasUnitFields =
+                body.ncs_ability_unit_code !== undefined ||
+                body.ncs_ability_unit_name !== undefined ||
+                body.curriculum_id !== undefined;
+
+            const cleanCode =
+                body.ncs_ability_unit_code !== undefined
+                    ? (body.ncs_ability_unit_code ? String(body.ncs_ability_unit_code).trim() : null)
+                    : undefined;
+            const cleanName =
+                body.ncs_ability_unit_name !== undefined
+                    ? (body.ncs_ability_unit_name ? String(body.ncs_ability_unit_name).trim() : null)
+                    : undefined;
+            let resolvedCurrId: number | null | undefined =
+                body.curriculum_id !== undefined
+                    ? (body.curriculum_id != null && !Number.isNaN(Number(body.curriculum_id)) ? Number(body.curriculum_id) : null)
+                    : undefined;
+            if (resolvedCurrId === undefined && cleanCode !== undefined) {
+                if (cleanCode && cleanCode.startsWith('CURR-')) {
+                    const p = parseInt(cleanCode.slice(5), 10);
+                    resolvedCurrId = !Number.isNaN(p) && p > 0 ? p : null;
+                } else {
+                    resolvedCurrId = null;
+                }
+            }
+
+            if (hasUnitFields) {
+                await c.env.DB.prepare(`
+                    UPDATE exam_questions
+                    SET question_text = ?, question_type = ?, options = ?, correct_answer = ?, points = ?,
+                        ncs_ability_unit_code = ?, ncs_ability_unit_name = ?, curriculum_id = ?
+                    WHERE id = ?
+                `).bind(
+                    body.question_text,
+                    body.question_type || 'multiple_choice',
+                    optionsStr,
+                    body.correct_answer ?? null,
+                    body.points ?? 1,
+                    cleanCode ?? null,
+                    cleanName ?? null,
+                    resolvedCurrId ?? null,
+                    id
+                ).run();
+            } else {
+                await c.env.DB.prepare(`
+                    UPDATE exam_questions SET question_text = ?, question_type = ?, options = ?, correct_answer = ?, points = ?
+                    WHERE id = ?
+                `).bind(
+                    body.question_text,
+                    body.question_type || 'multiple_choice',
+                    optionsStr,
+                    body.correct_answer ?? null,
+                    body.points ?? 1,
+                    id
+                ).run();
+            }
+
+            // 연결된 question_bank 레코드에도 난이도·과목 분류 동기화
+            try {
+                const eqRow = await c.env.DB.prepare(
+                    'SELECT question_bank_id FROM exam_questions WHERE id = ?'
+                ).bind(id).first<{ question_bank_id: number | null }>();
+                if (eqRow?.question_bank_id) {
+                    const cleanDiff =
+                        body.difficulty && ['low', 'medium', 'high'].includes(String(body.difficulty).toLowerCase())
+                            ? String(body.difficulty).toLowerCase()
+                            : null;
+                    if (hasUnitFields) {
+                        await c.env.DB.prepare(`
+                            UPDATE question_bank
+                            SET question_text = ?, question_type = ?, options = ?, correct_answer = ?,
+                                difficulty = COALESCE(?, difficulty),
+                                category = ?,
+                                ncs_ability_unit_code = ?,
+                                ncs_ability_unit_name = ?,
+                                curriculum_id = ?,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE id = ?
+                        `).bind(
+                            body.question_text,
+                            body.question_type || 'multiple_choice',
+                            optionsStr,
+                            body.correct_answer ?? null,
+                            cleanDiff,
+                            cleanName ?? null,
+                            cleanCode ?? null,
+                            cleanName ?? null,
+                            resolvedCurrId ?? null,
+                            eqRow.question_bank_id
+                        ).run();
+                    } else if (cleanDiff) {
+                        await c.env.DB.prepare(`
+                            UPDATE question_bank
+                            SET difficulty = ?, updated_at = CURRENT_TIMESTAMP
+                            WHERE id = ?
+                        `).bind(cleanDiff, eqRow.question_bank_id).run();
+                    }
+                }
+            } catch (_) { /* ignore bank sync failure */ }
+
             return successResponse(c, { id }, '수정되었습니다');
         }
         const orderIndex = body?.order_index;
@@ -1118,12 +1244,19 @@ cbt.post('/exams/:id/import-questions', authMiddleware, async (c) => {
                 let points = 1, ncsCode: string | null = null, ncsName: string | null = null, curriculumId: number | null = null;
                 try {
                     const ext: any = await c.env.DB.prepare(
-                        `SELECT points, ncs_ability_unit_code, ncs_ability_unit_name, curriculum_id FROM question_bank WHERE id = ?`
+                        `SELECT qb.points, qb.ncs_ability_unit_code, qb.ncs_ability_unit_name, qb.curriculum_id, qb.category, ns.name AS ns_name
+                         FROM question_bank qb
+                         LEFT JOIN question_bank_ncs_subjects ns ON ns.id = qb.ncs_subject_id
+                         WHERE qb.id = ?`
                     ).bind(bankId).first();
                     if (ext) {
                         points = ext.points ?? 1;
                         ncsCode = ext.ncs_ability_unit_code ?? null;
-                        ncsName = ext.ncs_ability_unit_name ?? null;
+                        const fallbackCat =
+                            ext.category && String(ext.category).trim().toLowerCase() !== 'general'
+                                ? String(ext.category).trim()
+                                : null;
+                        ncsName = ext.ncs_ability_unit_name || ext.ns_name || fallbackCat || null;
                         curriculumId = ext.curriculum_id ?? null;
                     }
                 } catch (_) { /* 0088 미적용 시 무시 */ }
@@ -1238,12 +1371,19 @@ cbt.get('/results', authMiddleware, async (c) => {
         `).bind(courseId).all() as { results: { id: number; title: string; type: string; time_limit_minutes?: number }[] };
 
         const { results: categoryRows } = await c.env.DB.prepare(`
-            SELECT eq.exam_id, COALESCE(qb.category, ns.name) as category
+            SELECT eq.exam_id,
+                   COALESCE(
+                       NULLIF(TRIM(eq.ncs_ability_unit_name), ''),
+                       CASE WHEN qb.category IS NOT NULL AND TRIM(qb.category) <> '' AND LOWER(TRIM(qb.category)) <> 'general' THEN TRIM(qb.category) ELSE NULL END,
+                       NULLIF(TRIM(ns.name), ''),
+                       NULLIF(TRIM(qb.ncs_ability_unit_name), ''),
+                       NULLIF(TRIM(curr.name), '')
+                   ) as category
             FROM exam_questions eq
             LEFT JOIN question_bank qb ON qb.id = eq.question_bank_id
             LEFT JOIN question_bank_ncs_subjects ns ON ns.id = qb.ncs_subject_id
+            LEFT JOIN ncs_approved_curriculum curr ON curr.id = COALESCE(eq.curriculum_id, qb.curriculum_id)
             WHERE eq.exam_id IN (SELECT id FROM exams WHERE course_id = ?)
-            AND (qb.category IS NOT NULL OR ns.name IS NOT NULL)
         `).bind(courseId).all() as { results: { exam_id: number; category: string | null }[] };
 
         const categoriesByExamId: Record<number, string[]> = {};

@@ -1366,16 +1366,12 @@ export const adminHrdExamsHtml = (sidebar = hrdSidebar('exams'), options?: Admin
                         <div class="flex-1 min-w-0">
                             <div class="flex flex-wrap items-center gap-1.5 mb-1">
                                 <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">\${getQuestionTypeLabel(q.question_type)}</span>
-                                \${q.curriculum_id && subjectName(q.curriculum_id)
-                                    ? '<span class="px-2 py-0.5 rounded-lg bg-violet-50 text-[10px] font-bold text-violet-700">' +
-                                      String(subjectName(q.curriculum_id) || '').replace(new RegExp('<', 'g'), '&lt;') +
-                                      '</span>'
-                                    : ''}
-                                \${q.ncs_ability_unit_name
-                                    ? '<span class="px-2 py-0.5 rounded-lg bg-amber-50 text-[10px] font-bold text-amber-700" title="NCS 능력단위">' +
-                                      String(q.ncs_ability_unit_name || '').replace(new RegExp('<', 'g'), '&lt;') +
-                                      '</span>'
-                                    : ''}
+                                \${(function() {
+                                    const subj = (q.ncs_ability_unit_name || (q.curriculum_id && subjectName(q.curriculum_id)) || (q.category && String(q.category).toLowerCase() !== 'general' ? q.category : '') || '').toString().trim();
+                                    return subj
+                                        ? '<span class="px-2 py-0.5 rounded-lg bg-amber-50 text-[10px] font-bold text-amber-700" title="교과목">' + String(subj).replace(new RegExp('<', 'g'), '&lt;') + '</span>'
+                                        : '';
+                                })()}
                             </div>
                             <p class="text-xs text-slate-700 line-clamp-2 leading-relaxed">\${String(q.question_text || '').replace(new RegExp('<', 'g'), '&lt;')}</p>
                         </div>

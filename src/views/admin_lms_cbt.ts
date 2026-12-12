@@ -128,7 +128,7 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
                         <tr>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-12">번호</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">문제 내용</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-24">분류</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider min-w-[160px]">분류</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-24">유형</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-20">난이도</th>
                             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-32">소속 시험</th>
@@ -521,7 +521,7 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
             toggleOptionsField();
             document.getElementById('questionFormExamId').value = '';
             document.getElementById('questionModal').classList.remove('hidden');
-            populateNcsAbilityUnitSelect(q.ncs_ability_unit_code, q.ncs_ability_unit_name);
+            populateNcsAbilityUnitSelect(q.ncs_ability_unit_code, resolveQuestionSubject(q));
         }
         async function deleteQuestionFromExamModal(questionId) {
             if (!confirm('이 문제를 삭제할까요?')) return;
@@ -622,7 +622,7 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
             }
             toggleOptionsField();
             document.getElementById('questionModal').classList.remove('hidden');
-            populateNcsAbilityUnitSelect(q.ncs_ability_unit_code, q.ncs_ability_unit_name);
+            populateNcsAbilityUnitSelect(q.ncs_ability_unit_code, resolveQuestionSubject(q));
         }
 
         function closeModal(id) {
@@ -920,6 +920,15 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
         }
 
         let allQuestions = [];
+        function resolveQuestionSubject(q) {
+            if (!q) return '';
+            const candidates = [q.ncs_ability_unit_name, q.category, q.ncs_subject_name];
+            for (const c of candidates) {
+                const s = String(c == null ? '' : c).trim();
+                if (s && s !== 'undefined' && s !== 'null' && s.toLowerCase() !== 'general') return s;
+            }
+            return '';
+        }
         function applyQuestionFilters() {
             const typeVal = (document.getElementById('questionTypeFilter') || {}).value || '';
             const diffVal = (document.getElementById('difficultyFilter') || {}).value || '';
@@ -927,7 +936,7 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
             const filtered = allQuestions.filter(q => {
                 if (typeVal && q.question_type !== typeVal) return false;
                 if (diffVal && q.difficulty !== diffVal) return false;
-                if (ncsVal && (q.ncs_ability_unit_name || '') !== ncsVal) return false;
+                if (ncsVal && resolveQuestionSubject(q) !== ncsVal) return false;
                 return true;
             });
             renderQuestionList(filtered);
@@ -1058,13 +1067,15 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
                 list.innerHTML = '<div class="text-center py-12 text-gray-500">조건에 맞는 문제가 없습니다.</div>';
                 return;
             }
-            list.innerHTML = questions.map(q => \`
+            list.innerHTML = questions.map(q => {
+                const subjectLabel = resolveQuestionSubject(q);
+                return \`
                 <div class="bg-white border border-slate-200/60 rounded-2xl p-4 shadow-sm hover:shadow-md transition bento-card" data-question-id="\${q.id}">
                     <div class="flex justify-between items-start mb-2">
                         <div class="flex gap-2 flex-wrap">
                             <span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded">\${getQuestionTypeName(q.question_type)}</span>
                             \${(q.difficulty && getDifficultyName(q.difficulty)) ? \`<span class="px-2 py-0.5 bg-blue-50 text-blue-600 text-xs rounded">\${getDifficultyName(q.difficulty)}</span>\` : ''}
-                            \${(q.ncs_ability_unit_name && String(q.ncs_ability_unit_name) !== 'undefined') ? \`<span class="px-2 py-0.5 bg-slate-100 text-slate-600 text-xs rounded" title="NCS 능력단위">\${escapeHtml(q.ncs_ability_unit_name)}</span>\` : ''}
+                            \${subjectLabel ? \`<span class="px-2 py-0.5 bg-indigo-50 text-indigo-700 font-medium text-xs rounded" title="교과목">\${escapeHtml(subjectLabel)}</span>\` : ''}
                         </div>
                         <div class="flex gap-1">
                             <button type="button" onclick="openEditQuestion(\${q.id})" class="p-2 text-gray-400 hover:text-blue-500 rounded-lg hover:bg-blue-50" title="수정"><i class="fas fa-pen text-sm"></i></button>
@@ -1074,7 +1085,8 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
                     <p class="text-gray-800 font-medium mb-2">\${escapeHtml(q.question_text)}</p>
                     \${renderQuestionContent(q)}
                 </div>
-            \`).join('');
+            \`;
+            }).join('');
         }
         function escapeHtml(s) {
             if (s == null) return '';
@@ -1094,7 +1106,10 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
             tbody.innerHTML = allQuestions.map(function(q, idx) {
                 const text = (q.question_text || '').replace(/</g, '&lt;').substring(0, 80) + ((q.question_text || '').length > 80 ? '...' : '');
                 const typeLabel = typeof getQuestionTypeName === 'function' ? getQuestionTypeName(q.question_type) : (q.question_type === 'multiple_choice' ? '객관식' : q.question_type === 'short_answer' ? '단답형' : '서술형');
-                const categoryLabel = (q.category || '-').replace(/</g, '&lt;');
+                const subjectText = resolveQuestionSubject(q);
+                const categoryCellHtml = subjectText
+                    ? '<span class="inline-flex items-center px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">' + escapeHtml(subjectText) + '</span>'
+                    : '<span class="text-gray-400">-</span>';
                 const diffLabel = difficultyLabel(q.difficulty);
                 const rawExamTitle = q.exam_title || (primaryExam && primaryExam.title) || '-';
                 const examTitle = (rawExamTitle === '문제은행' ? '사전평가' : rawExamTitle).replace(/</g, '&lt;');
@@ -1106,7 +1121,7 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
                 return \`<tr class="hover:bg-gray-50">
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">\${idx + 1}</td>
                     <td class="px-6 py-4 text-sm text-gray-900">\${text}</td>
-                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">\${categoryLabel}</td>
+                    <td class="px-6 py-4 text-sm text-gray-700">\${categoryCellHtml}</td>
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">\${typeLabel}</td>
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">\${diffLabel}</td>
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">\${examTitle}</td>
@@ -1128,7 +1143,7 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
                 allQuestions = (result.success && Array.isArray(result.data)) ? result.data : [];
                 const ncsSelect = document.getElementById('ncsUnitFilter');
                 if (ncsSelect) {
-                    const opts = [...new Set(allQuestions.map(q => q.ncs_ability_unit_name).filter(Boolean))].filter(n => String(n) !== 'undefined').sort();
+                    const opts = [...new Set(allQuestions.map(q => resolveQuestionSubject(q)).filter(Boolean))].sort();
                     ncsSelect.innerHTML = '<option value="">전체 교과목</option>' + opts.map(n => \`<option value="\${escapeHtml(n)}">\${escapeHtml(n)}</option>\`).join('');
                 }
                 applyQuestionFilters();
@@ -1387,23 +1402,24 @@ export const adminLmsCbtHtml = (sidebar: string = hrdSidebar('courses')) => `
                 data.correct_answer = formData.get('correct_answer_text');
             }
 
+            const ncsVal = formData.get('ncs_ability_unit');
+            let ncsCode = '', ncsName = '';
+            if (ncsVal && String(ncsVal).includes('::')) {
+                const parts = String(ncsVal).split('::');
+                ncsCode = (parts[0] || '').trim();
+                ncsName = (parts[1] || '').trim();
+            }
+            data.difficulty = formData.get('difficulty');
+            data.ncs_ability_unit_code = ncsCode || null;
+            data.ncs_ability_unit_name = ncsName || null;
+
             if (!isEdit) {
-                const ncsVal = formData.get('ncs_ability_unit');
-                let ncsCode = '', ncsName = '';
-                if (ncsVal && String(ncsVal).includes('::')) {
-                    const parts = String(ncsVal).split('::');
-                    ncsCode = (parts[0] || '').trim();
-                    ncsName = (parts[1] || '').trim();
-                }
                 data.course_id = courseId;
                 if (sessionIdQ) data.session_id = sessionIdQ;
                 const examIdForNew = (document.getElementById('questionFormExamId') || {}).value;
                 if (examIdForNew && String(examIdForNew).trim()) data.exam_id = parseInt(String(examIdForNew), 10);
-                data.difficulty = formData.get('difficulty');
                 data.explanation = formData.get('explanation');
-                data.category = 'general';
-                data.ncs_ability_unit_code = ncsCode || undefined;
-                data.ncs_ability_unit_name = ncsName || undefined;
+                data.category = ncsName || null;
             }
 
             try {
