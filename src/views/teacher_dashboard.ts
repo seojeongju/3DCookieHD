@@ -333,6 +333,39 @@ export const teacherDashboardHtml = `
                         </div>
                     </div>
                 </section>
+
+                <!-- 강의후 설문 조사 결과 분석표 -->
+                <section class="section-fade-in" style="animation-delay: 0.45s">
+                    <div class="bg-white rounded-5xl border border-neutral-100 shadow-premium overflow-hidden">
+                        <div class="px-6 sm:px-10 py-6 sm:py-8 border-b border-neutral-50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-neutral-50/30">
+                            <div>
+                                <h3 class="text-xl sm:text-2xl font-outfit font-black text-neutral-900 tracking-tight">강의후 설문 조사 결과 분석표</h3>
+                                <p class="text-[11px] font-bold text-neutral-400 mt-1">설문 완료 시 최종 분석표를, 진행 중에는 중간결과를 열람 및 A4 인쇄할 수 있습니다.</p>
+                            </div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <div class="glass p-1 rounded-2xl border border-white/60 flex gap-1 shadow-sm">
+                                    <button type="button" id="survey-filter-all" onclick="setTeacherSurveyFilter('all')" class="px-3.5 py-1.5 rounded-xl text-[10px] font-black transition-all bg-brand-600 text-white shadow">
+                                        전체 <span id="survey-count-all" class="ml-1 opacity-80">0</span>
+                                    </button>
+                                    <button type="button" id="survey-filter-completed" onclick="setTeacherSurveyFilter('completed')" class="px-3.5 py-1.5 rounded-xl text-[10px] font-black transition-all text-neutral-500 hover:text-neutral-800">
+                                        완료 <span id="survey-count-completed" class="ml-1 opacity-80">0</span>
+                                    </button>
+                                    <button type="button" id="survey-filter-inprogress" onclick="setTeacherSurveyFilter('in_progress')" class="px-3.5 py-1.5 rounded-xl text-[10px] font-black transition-all text-neutral-500 hover:text-neutral-800">
+                                        진행중 <span id="survey-count-inprogress" class="ml-1 opacity-80">0</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="p-5 sm:p-8 lg:p-10">
+                            <div id="teacher-post-surveys-list" class="space-y-3 min-h-[100px]">
+                                <div class="flex flex-col items-center justify-center py-10 opacity-40">
+                                    <i class="fas fa-spinner fa-spin text-2xl mb-3"></i>
+                                    <p class="text-xs font-bold">설문 분석 현황을 불러오는 중...</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
             </div>
             
             <footer class="p-12 text-center border-t border-neutral-100 bg-white/30">
@@ -353,7 +386,109 @@ export const teacherDashboardHtml = `
             updateTime();
             setInterval(updateTime, 1000);
             loadDashboardData();
+            loadTeacherPostLectureSurveys();
         });
+
+        var teacherPostSurveys = [];
+        var teacherSurveyFilter = 'all';
+
+        function setTeacherSurveyFilter(mode) {
+            teacherSurveyFilter = mode;
+            ['all', 'completed', 'inprogress'].forEach(function(k) {
+                var btn = document.getElementById('survey-filter-' + k);
+                if (!btn) return;
+                var active = (mode === k) || (mode === 'in_progress' && k === 'inprogress');
+                btn.className = active
+                    ? 'px-3.5 py-1.5 rounded-xl text-[10px] font-black transition-all bg-brand-600 text-white shadow'
+                    : 'px-3.5 py-1.5 rounded-xl text-[10px] font-black transition-all text-neutral-500 hover:text-neutral-800';
+            });
+            renderTeacherPostLectureSurveys();
+        }
+
+        async function loadTeacherPostLectureSurveys() {
+            var container = document.getElementById('teacher-post-surveys-list');
+            if (!container) return;
+            try {
+                var token = localStorage.getItem('token');
+                var res = await fetch('/api/surveys/post-lecture/overview', {
+                    headers: { 'Authorization': 'Bearer ' + token }
+                });
+                var json = await res.json();
+                if (!res.ok || !json.success || !json.data) {
+                    container.innerHTML = '<div class="py-10 text-center text-xs font-bold text-neutral-400">강의후 설문 데이터를 불러오지 못했습니다.</div>';
+                    return;
+                }
+                teacherPostSurveys = json.data.items || [];
+                var summary = json.data.summary || { total: 0, completed: 0, in_progress: 0 };
+                var elAll = document.getElementById('survey-count-all');
+                var elComp = document.getElementById('survey-count-completed');
+                var elProg = document.getElementById('survey-count-inprogress');
+                if (elAll) elAll.textContent = summary.total;
+                if (elComp) elComp.textContent = summary.completed;
+                if (elProg) elProg.textContent = summary.in_progress;
+                renderTeacherPostLectureSurveys();
+            } catch (e) {
+                console.error('Failed to load post-lecture surveys:', e);
+                container.innerHTML = '<div class="py-10 text-center text-xs font-bold text-red-400">설문 현황 로드 중 오류가 발생했습니다.</div>';
+            }
+        }
+
+        function renderTeacherPostLectureSurveys() {
+            var container = document.getElementById('teacher-post-surveys-list');
+            if (!container) return;
+            var filtered = teacherPostSurveys.filter(function(item) {
+                if (teacherSurveyFilter === 'completed') return !!item.is_completed;
+                if (teacherSurveyFilter === 'in_progress') return !item.is_completed;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="py-12 text-center bg-neutral-50/50 rounded-3xl border-2 border-dashed border-neutral-100">' +
+                    '<i class="fas fa-chart-pie text-2xl text-neutral-300 mb-3"></i>' +
+                    '<p class="text-xs font-black text-neutral-400">표시할 강의후 설문조사가 없습니다.</p>' +
+                '</div>';
+                return;
+            }
+
+            container.innerHTML = filtered.map(function(s) {
+                var pathId = s.lms_path_id || s.session_id || s.course_id || 0;
+                var qs = 'from=dashboard' + (s.session_id ? ('&type=hrd&session_id=' + encodeURIComponent(String(s.session_id))) : '');
+                var reportUrl = '/teacher/courses/' + pathId + '/lms/surveys/' + s.id + '/results?' + qs;
+                var printUrl = reportUrl + '&autoprint=1';
+                var safeCourse = String(s.course_title || '-').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                var safeSubject = String(s.subject_name || s.title || '-').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                var safeTeacher = String(s.teacher_name || '-').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                var safeDate = String(s.survey_date || '-').slice(0, 10);
+                var statusBadge = s.is_completed
+                    ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">설문 완료</span>'
+                    : '<span class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-black">설문 진행중</span>';
+                var avgText = s.avg_rating != null ? ('평균 ★ ' + s.avg_rating + ' / 5.0') : '응답 대기';
+                var actionBtns = s.is_completed
+                    ? '<a href="' + reportUrl + '" class="px-3.5 py-2.5 bg-brand-600 text-white rounded-2xl hover:bg-brand-700 transition font-black text-[11px] inline-flex items-center gap-1.5 shadow-sm"><i class="fas fa-chart-pie text-[10px]"></i> 분석표 보기</a>' +
+                      '<a href="' + printUrl + '" target="_blank" class="px-3.5 py-2.5 bg-neutral-900 text-white rounded-2xl hover:bg-neutral-700 transition font-black text-[11px] inline-flex items-center gap-1.5"><i class="fas fa-print text-[10px]"></i> 인쇄</a>'
+                    : '<a href="' + reportUrl + '" class="px-3.5 py-2.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-2xl hover:bg-amber-600 hover:text-white hover:border-amber-600 transition font-black text-[11px] inline-flex items-center gap-1.5"><i class="fas fa-chart-pie text-[10px]"></i> 중간결과 보기</a>' +
+                      '<a href="' + printUrl + '" target="_blank" class="px-3.5 py-2.5 bg-neutral-100 text-neutral-700 rounded-2xl hover:bg-neutral-900 hover:text-white transition font-black text-[11px] inline-flex items-center gap-1.5"><i class="fas fa-print text-[10px]"></i> 인쇄</a>';
+
+                return '<div class="bg-white rounded-3xl border border-neutral-100/80 p-5 hover:shadow-md transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">' +
+                    '<div class="min-w-0 flex-1">' +
+                        '<div class="flex items-center gap-2 flex-wrap mb-1.5">' +
+                            statusBadge +
+                            '<span class="text-[11px] font-bold text-neutral-400 truncate">' + safeCourse + '</span>' +
+                        '</div>' +
+                        '<h4 class="text-sm font-black text-neutral-900 truncate" title="' + safeSubject + '">' + safeSubject + '</h4>' +
+                        '<div class="flex items-center gap-3 mt-1.5 text-[11px] font-bold text-neutral-500 flex-wrap">' +
+                            '<span><i class="fas fa-calendar-alt mr-1 text-neutral-400"></i>' + safeDate + '</span>' +
+                            '<span><i class="fas fa-user-tie mr-1 text-neutral-400"></i>' + safeTeacher + '</span>' +
+                            '<span><i class="fas fa-users mr-1 text-neutral-400"></i>참여 ' + (s.response_count || 0) + '/' + (s.total_target || 0) + '명 (' + (s.response_rate || 0) + '%)</span>' +
+                            '<span class="text-brand-600">' + avgText + '</span>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="flex items-center gap-2 shrink-0 justify-end border-t border-neutral-50 pt-3 sm:border-t-0 sm:pt-0">' +
+                        actionBtns +
+                    '</div>' +
+                '</div>';
+            }).join('');
+        }
 
         function updateTime() {
             var now = new Date();

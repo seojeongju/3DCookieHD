@@ -134,6 +134,45 @@ export const adminDashboardHtml = `
                     </div>
                 </section>
 
+                <!-- 2-1. 강의후 설문 조사 결과 분석표 -->
+                <section class="rounded-2xl border border-[#171717]/[0.08] bg-white overflow-hidden">
+                    <div class="px-5 py-4 border-b border-[#171717]/[0.08] flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h2 class="text-[15px] font-medium">강의후 설문 조사 결과 분석표</h2>
+                                <span id="admin-survey-summary-badge" class="text-[12px] text-[#737373] num"></span>
+                            </div>
+                            <p class="text-[12px] text-[#737373] mt-0.5">관리자는 진행 중인 설문도 상시 중간결과 열람 및 A4 인쇄가 가능합니다.</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <div class="inline-flex rounded-lg border border-[#171717]/[0.08] p-0.5 bg-[#fafafa] text-[12px]">
+                                <button type="button" id="admin-survey-tab-all" onclick="setAdminSurveyFilter('all')" class="px-2.5 py-1 rounded-md bg-white text-[#171717] font-medium shadow-xs">전체</button>
+                                <button type="button" id="admin-survey-tab-completed" onclick="setAdminSurveyFilter('completed')" class="px-2.5 py-1 rounded-md text-[#737373] hover:text-[#171717]">완료</button>
+                                <button type="button" id="admin-survey-tab-inprogress" onclick="setAdminSurveyFilter('in_progress')" class="px-2.5 py-1 rounded-md text-[#737373] hover:text-[#171717]">진행중</button>
+                            </div>
+                            <a href="/admin/hrd/surveys" class="focus-ring rounded text-[13px] text-[#1d4ed8] hover:underline ml-1">설문 관리</a>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto custom-scrollbar">
+                        <table class="w-full text-[13px] text-left">
+                            <thead class="text-[12px] text-[#737373] border-b border-[#171717]/[0.06] bg-[#fafafa]/60">
+                                <tr>
+                                    <th class="px-5 h-10 font-medium">상태</th>
+                                    <th class="px-3 h-10 font-medium">교육과정 / 과목</th>
+                                    <th class="px-3 h-10 font-medium">담당강사</th>
+                                    <th class="px-3 h-10 font-medium">설문일자</th>
+                                    <th class="px-3 h-10 font-medium text-center">참여인원</th>
+                                    <th class="px-3 h-10 font-medium text-center">평균만족도</th>
+                                    <th class="px-5 h-10 font-medium text-right">분석표 / 인쇄</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admin-post-surveys-tbody" class="divide-y divide-[#171717]/[0.06]">
+                                <tr><td colspan="7" class="px-5 py-8 text-center text-[#737373]">강의후 설문 현황을 불러오는 중</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
                 <!-- 3. 일정 -->
                 <section class="rounded-2xl border border-[#171717]/[0.08] bg-white p-5">
                     <div class="flex flex-wrap items-center justify-between gap-4 mb-4">

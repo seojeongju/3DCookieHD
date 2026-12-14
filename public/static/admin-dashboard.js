@@ -531,7 +531,91 @@ function initAdminDashboard() {
     loadWebsiteStats();
     loadAttendance();
     loadActiveSessions();
+    loadAdminPostLectureSurveys();
     initDashboardCalendar();
+}
+
+var adminPostSurveys = [];
+var adminSurveyFilter = 'all';
+
+function setAdminSurveyFilter(mode) {
+    adminSurveyFilter = mode;
+    ['all', 'completed', 'inprogress'].forEach(function(k) {
+        var btn = document.getElementById('admin-survey-tab-' + k);
+        if (!btn) return;
+        var active = (mode === k) || (mode === 'in_progress' && k === 'inprogress');
+        btn.className = active
+            ? 'px-2.5 py-1 rounded-md bg-white text-[#171717] font-medium shadow-xs'
+            : 'px-2.5 py-1 rounded-md text-[#737373] hover:text-[#171717]';
+    });
+    renderAdminPostLectureSurveys();
+}
+
+async function loadAdminPostLectureSurveys() {
+    var tbody = document.getElementById('admin-post-surveys-tbody');
+    if (!tbody) return;
+    try {
+        var token = localStorage.getItem('token');
+        var res = await fetch('/api/surveys/post-lecture/overview', {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        var json = await res.json();
+        if (!res.ok || !json.success || !json.data) {
+            tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-8 text-center text-[#dc2626]">설문 현황을 불러오지 못했습니다</td></tr>';
+            return;
+        }
+        adminPostSurveys = json.data.items || [];
+        var summary = json.data.summary || { total: 0, completed: 0, in_progress: 0 };
+        var badge = document.getElementById('admin-survey-summary-badge');
+        if (badge) {
+            badge.textContent = '완료 ' + summary.completed + ' · 진행중 ' + summary.in_progress;
+        }
+        renderAdminPostLectureSurveys();
+    } catch (e) {
+        console.error('Failed to load admin post-lecture surveys:', e);
+        tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-8 text-center text-[#dc2626]">설문 현황 조회 중 오류가 발생했습니다</td></tr>';
+    }
+}
+
+function renderAdminPostLectureSurveys() {
+    var tbody = document.getElementById('admin-post-surveys-tbody');
+    if (!tbody) return;
+    var filtered = adminPostSurveys.filter(function(item) {
+        if (adminSurveyFilter === 'completed') return !!item.is_completed;
+        if (adminSurveyFilter === 'in_progress') return !item.is_completed;
+        return true;
+    });
+    if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-8 text-center text-[#737373]">표시할 강의후 설문조사가 없습니다</td></tr>';
+        return;
+    }
+    tbody.innerHTML = filtered.map(function(s) {
+        var pathId = s.lms_path_id || s.session_id || s.course_id || 0;
+        var qs = 'from=dashboard' + (s.session_id ? ('&type=hrd&session_id=' + encodeURIComponent(String(s.session_id))) : '');
+        var reportUrl = '/admin/courses/' + pathId + '/lms/surveys/' + s.id + '/results?' + qs;
+        var printUrl = reportUrl + '&autoprint=1';
+        var statusCell = s.is_completed
+            ? statusDotHtml('완료', '#16a34a')
+            : statusDotHtml('진행중', '#f59e0b');
+        var avgCell = s.avg_rating != null ? ('<span class="font-medium text-[#1d4ed8] num">' + s.avg_rating + ' / 5.0</span>') : '<span class="text-[#a3a3a3]">-</span>';
+        var actions = s.is_completed
+            ? '<a href="' + reportUrl + '" class="focus-ring inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#2563eb] text-white text-[12px] font-medium hover:bg-[#1d4ed8] transition-colors mr-1.5"><i class="fas fa-chart-pie text-[11px]"></i>분석표</a>' +
+              '<a href="' + printUrl + '" target="_blank" class="focus-ring inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-[#171717]/[0.12] bg-white text-[#171717] text-[12px] font-medium hover:bg-[#f4f4f5] transition-colors"><i class="fas fa-print text-[11px]"></i>인쇄</a>'
+            : '<a href="' + reportUrl + '" class="focus-ring inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-[#f59e0b]/40 bg-[#fffbeb] text-[#b45309] text-[12px] font-medium hover:bg-[#fef3c7] transition-colors mr-1.5"><i class="fas fa-chart-pie text-[11px]"></i>중간결과</a>' +
+              '<a href="' + printUrl + '" target="_blank" class="focus-ring inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-[#171717]/[0.12] bg-white text-[#171717] text-[12px] font-medium hover:bg-[#f4f4f5] transition-colors"><i class="fas fa-print text-[11px]"></i>인쇄</a>';
+        return '<tr class="hover:bg-[#fafafa]">' +
+            '<td class="px-5 py-3.5 whitespace-nowrap">' + statusCell + '</td>' +
+            '<td class="px-3 py-3.5 max-w-[340px]">' +
+                '<div class="text-[11px] text-[#737373] truncate" title="' + esc(s.course_title) + '">' + esc(s.course_title) + '</div>' +
+                '<div class="font-medium text-[#171717] truncate" title="' + esc(s.subject_name || s.title) + '">' + esc(s.subject_name || s.title) + '</div>' +
+            '</td>' +
+            '<td class="px-3 py-3.5 text-[#525252] whitespace-nowrap">' + esc(s.teacher_name || '-') + '</td>' +
+            '<td class="px-3 py-3.5 text-[#737373] mono whitespace-nowrap">' + esc(String(s.survey_date || '-').slice(0, 10)) + '</td>' +
+            '<td class="px-3 py-3.5 text-center num whitespace-nowrap"><span class="font-medium text-[#171717]">' + (s.response_count || 0) + '</span> / ' + (s.total_target || 0) + '명 <span class="text-[#737373]">(' + (s.response_rate || 0) + '%)</span></td>' +
+            '<td class="px-3 py-3.5 text-center whitespace-nowrap">' + avgCell + '</td>' +
+            '<td class="px-5 py-3.5 text-right whitespace-nowrap">' + actions + '</td>' +
+        '</tr>';
+    }).join('');
 }
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initAdminDashboard);

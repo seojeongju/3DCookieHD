@@ -5,6 +5,103 @@ import { successResponse, errorResponse, notFoundResponse } from '../utils/respo
 
 const app = new Hono<{ Bindings: Bindings }>();
 
+function getTodayKst(): string {
+    return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function computeSurveyCompletion(
+    survey: { status?: string | null; end_date?: string | null },
+    responseCount: number,
+    totalTarget: number,
+    todayKst: string
+): { is_completed: boolean; completion_reason: string } {
+    if (survey.status === 'closed') {
+        return { is_completed: true, completion_reason: 'closed' };
+    }
+    if (totalTarget > 0 && responseCount >= totalTarget) {
+        return { is_completed: true, completion_reason: 'all_responded' };
+    }
+    const endDate = survey.end_date ? String(survey.end_date).slice(0, 10) : '';
+    if (endDate && endDate < todayKst && responseCount > 0) {
+        return { is_completed: true, completion_reason: 'period_ended' };
+    }
+    return { is_completed: false, completion_reason: 'in_progress' };
+}
+
+async function getTeacherScope(DB: D1Database, userId: number) {
+    const teacherRow: any = await DB.prepare('SELECT id, name FROM users WHERE id = ?').bind(userId).first();
+    const teacherName = String(teacherRow?.name || '').trim();
+    const sameNameIds = new Set<number>([userId]);
+    if (teacherName) {
+        const { results: sameUsers } = await DB.prepare('SELECT id FROM users WHERE TRIM(name) = ?').bind(teacherName).all();
+        for (const u of (sameUsers || []) as any[]) {
+            if (u.id != null) sameNameIds.add(Number(u.id));
+        }
+    }
+
+    const sessionIds = new Set<number>();
+    const courseIds = new Set<number>();
+
+    // 1. Direct courses owned by teacher (or same-name instructor)
+    const idList = Array.from(sameNameIds);
+    const placeholders = idList.map(() => '?').join(',');
+    const { results: ownedCourses } = await DB.prepare(
+        `SELECT id FROM courses WHERE teacher_id IN (${placeholders})`
+    ).bind(...idList).all();
+    for (const r of (ownedCourses || []) as any[]) {
+        if (r.id != null) courseIds.add(Number(r.id));
+    }
+
+    // 2. Sessions via session_timetable
+    try {
+        const { results: ttRows } = await DB.prepare(
+            `SELECT DISTINCT session_id FROM session_timetable WHERE instructor_id IN (${placeholders})`
+        ).bind(...idList).all();
+        for (const r of (ttRows || []) as any[]) {
+            if (r.session_id != null) sessionIds.add(Number(r.session_id));
+        }
+    } catch (_) { /* ignore if table missing */ }
+
+    // 3. Sessions via course_sessions / approved_courses instructor_name or linked lms_course_id
+    try {
+        const { results: csRows } = await DB.prepare(`
+            SELECT cs.id, cs.lms_course_id, cs.instructor_name, ac.instructor_name as approved_instructor_name
+            FROM course_sessions cs
+            LEFT JOIN approved_courses ac ON cs.approved_course_id = ac.id
+        `).all();
+        for (const r of (csRows || []) as any[]) {
+            const sid = Number(r.id);
+            const lmsId = r.lms_course_id != null ? Number(r.lms_course_id) : null;
+            const inst1 = String(r.instructor_name || '');
+            const inst2 = String(r.approved_instructor_name || '');
+            if ((lmsId != null && courseIds.has(lmsId)) ||
+                (teacherName && (inst1.includes(teacherName) || inst2.includes(teacherName)))) {
+                sessionIds.add(sid);
+            }
+        }
+    } catch (_) { /* ignore */ }
+
+    return { teacherName, sameNameIds, sessionIds, courseIds };
+}
+
+function isSurveyInTeacherScope(
+    survey: {
+        teacher_id?: number | null;
+        course_teacher_id?: number | null;
+        teacher_name?: string | null;
+        session_id?: number | null;
+        course_id?: number | null;
+    },
+    scope: { teacherName: string; sameNameIds: Set<number>; sessionIds: Set<number>; courseIds: Set<number> }
+): boolean {
+    if (survey.teacher_id != null && scope.sameNameIds.has(Number(survey.teacher_id))) return true;
+    if (survey.course_teacher_id != null && scope.sameNameIds.has(Number(survey.course_teacher_id))) return true;
+    if (survey.session_id != null && scope.sessionIds.has(Number(survey.session_id))) return true;
+    if (survey.course_id != null && scope.courseIds.has(Number(survey.course_id))) return true;
+    if (scope.teacherName && survey.teacher_name && String(survey.teacher_name).includes(scope.teacherName)) return true;
+    return false;
+}
+
 /** 강의 후 설문지 고정 문항 (교육만족도 3, 솔루션/강사 3, 교육내용 4, 기타 1) */
 const POST_LECTURE_QUESTIONS = [
     { question_text: '교육과정에 대해 전반적으로 만족한다.', question_type: 'rating' as const, options: null, order_index: 1 },
@@ -80,26 +177,179 @@ app.get('/', authMiddleware, async (c) => {
             totalTarget = t?.total ?? 0;
         }
 
-        const list = (results || []).map((s: any) => ({
-            id: s.id,
-            course_id: s.course_id,
-            session_id: s.session_id,
-            type: s.type,
-            title: s.title,
-            description: s.description,
-            start_date: s.start_date,
-            end_date: s.end_date,
-            status: s.status,
-            response_count: s.response_count || 0,
-            total_target: totalTarget,
-            created_at: s.created_at,
-            subject_name: s.subject_name || null,
-            course_title: s.course_title || s.session_title || null
-        }));
+        const todayKst = getTodayKst();
+        const list = (results || []).map((s: any) => {
+            const rc = Number(s.response_count || 0);
+            const comp = computeSurveyCompletion(s, rc, totalTarget, todayKst);
+            return {
+                id: s.id,
+                course_id: s.course_id,
+                session_id: s.session_id,
+                type: s.type,
+                title: s.title,
+                description: s.description,
+                start_date: s.start_date,
+                end_date: s.end_date,
+                status: s.status,
+                response_count: rc,
+                total_target: totalTarget,
+                is_completed: comp.is_completed,
+                completion_reason: comp.completion_reason,
+                created_at: s.created_at,
+                subject_name: s.subject_name || null,
+                course_title: s.course_title || s.session_title || null
+            };
+        });
 
         return successResponse(c, list);
     } catch (e: any) {
         console.error('Error listing surveys:', e);
+        return errorResponse(c, e.message, 500);
+    }
+});
+
+/**
+ * GET /api/surveys/post-lecture/overview
+ * 강사·관리자 대시보드용 강의후 설문조사 현황 및 완료된 분석표 목록
+ */
+app.get('/post-lecture/overview', authMiddleware, async (c) => {
+    try {
+        const user = c.get('user');
+        if (user.role !== 'admin' && user.role !== 'teacher') {
+            return errorResponse(c, '권한이 없습니다', 403);
+        }
+        const completedOnly = c.req.query('completed_only') === '1' || c.req.query('completed_only') === 'true';
+        const { DB } = c.env;
+        const todayKst = getTodayKst();
+
+        const { results: rows } = await DB.prepare(`
+            SELECT
+                s.id, s.course_id, s.session_id, s.type, s.title, s.subject_name,
+                s.start_date, s.end_date, s.status, s.teacher_id, s.created_at,
+                c.title as direct_course_title, c.teacher_id as course_teacher_id,
+                cs.session_number, cs.session_name, cs.lms_course_id,
+                cs.instructor_name as session_instructor_name,
+                ac.name as approved_course_name,
+                ac.instructor_name as approved_instructor_name,
+                tu.name as survey_teacher_name,
+                ctu.name as course_teacher_name,
+                (SELECT COUNT(*) FROM survey_responses sr WHERE sr.survey_id = s.id) as response_count,
+                (SELECT MAX(sr.submitted_at) FROM survey_responses sr WHERE sr.survey_id = s.id) as last_submitted_at,
+                (SELECT AVG(CAST(sa.answer_value AS REAL))
+                 FROM survey_answers sa
+                 JOIN survey_questions sq ON sa.question_id = sq.id
+                 WHERE sq.survey_id = s.id AND sq.question_type = 'rating'
+                   AND CAST(sa.answer_value AS REAL) > 0) as avg_rating
+            FROM surveys s
+            LEFT JOIN courses c ON s.course_id = c.id
+            LEFT JOIN course_sessions cs ON s.session_id = cs.id
+            LEFT JOIN approved_courses ac ON cs.approved_course_id = ac.id
+            LEFT JOIN users tu ON s.teacher_id = tu.id
+            LEFT JOIN users ctu ON c.teacher_id = ctu.id
+            WHERE s.type = 'post_lecture'
+            ORDER BY COALESCE(s.end_date, s.start_date, s.created_at) DESC, s.id DESC
+        `).all();
+
+        let teacherScope: Awaited<ReturnType<typeof getTeacherScope>> | null = null;
+        if (user.role === 'teacher') {
+            teacherScope = await getTeacherScope(DB, user.userId);
+        }
+
+        // Preload target counts per session_id and course_id
+        const sessionTargets = new Map<number, number>();
+        const courseTargets = new Map<number, number>();
+
+        try {
+            const { results: stRows } = await DB.prepare(`
+                SELECT session_id, COUNT(*) as cnt
+                FROM course_session_enrollments
+                WHERE status IN ('approved', 'enrolled')
+                GROUP BY session_id
+            `).all();
+            for (const r of (stRows || []) as any[]) {
+                sessionTargets.set(Number(r.session_id), Number(r.cnt || 0));
+            }
+        } catch (_) { /* ignore */ }
+
+        try {
+            const { results: ctRows } = await DB.prepare(`
+                SELECT course_id, COUNT(*) as cnt
+                FROM enrollments
+                WHERE status = 'approved'
+                GROUP BY course_id
+            `).all();
+            for (const r of (ctRows || []) as any[]) {
+                courseTargets.set(Number(r.course_id), Number(r.cnt || 0));
+            }
+        } catch (_) { /* ignore */ }
+
+        const items: any[] = [];
+        for (const r of (rows || []) as any[]) {
+            const teacherName = r.survey_teacher_name || r.course_teacher_name || r.session_instructor_name || r.approved_instructor_name || '';
+            if (teacherScope && !isSurveyInTeacherScope({
+                teacher_id: r.teacher_id,
+                course_teacher_id: r.course_teacher_id,
+                teacher_name: teacherName,
+                session_id: r.session_id,
+                course_id: r.course_id
+            }, teacherScope)) {
+                continue;
+            }
+
+            const totalTarget = r.session_id != null
+                ? (sessionTargets.get(Number(r.session_id)) ?? 0)
+                : (r.course_id != null ? (courseTargets.get(Number(r.course_id)) ?? 0) : 0);
+            const responseCount = Number(r.response_count || 0);
+            const comp = computeSurveyCompletion(r, responseCount, totalTarget, todayKst);
+
+            if (completedOnly && !comp.is_completed) continue;
+
+            const courseTitle = r.session_id != null
+                ? `${r.approved_course_name || '교육과정'}${r.session_number != null ? ` (${r.session_number}회차)` : ''}${r.session_name ? ` - ${r.session_name}` : ''}`
+                : (r.direct_course_title || '교육과정');
+            const lmsPathId = r.session_id != null
+                ? (r.lms_course_id != null && String(r.lms_course_id).trim() !== '' ? Number(r.lms_course_id) : Number(r.session_id))
+                : Number(r.course_id || 0);
+
+            items.push({
+                id: r.id,
+                title: r.title,
+                course_id: r.course_id,
+                session_id: r.session_id,
+                lms_path_id: lmsPathId,
+                course_title: courseTitle,
+                subject_name: r.subject_name || r.approved_course_name || r.direct_course_title || '',
+                teacher_name: teacherName || '-',
+                survey_date: r.start_date || r.end_date || (r.last_submitted_at ? String(r.last_submitted_at).slice(0, 10) : String(r.created_at || '').slice(0, 10)),
+                start_date: r.start_date,
+                end_date: r.end_date,
+                status: r.status,
+                response_count: responseCount,
+                total_target: totalTarget,
+                response_rate: totalTarget > 0 ? Math.round((responseCount / totalTarget) * 100) : (responseCount > 0 ? 100 : 0),
+                avg_rating: r.avg_rating != null ? Number(Number(r.avg_rating).toFixed(2)) : null,
+                is_completed: comp.is_completed,
+                completion_reason: comp.completion_reason
+            });
+        }
+
+        // Completed first, then newest survey date
+        items.sort((a, b) => {
+            if (a.is_completed !== b.is_completed) return a.is_completed ? -1 : 1;
+            return String(b.survey_date || '').localeCompare(String(a.survey_date || ''));
+        });
+
+        const completedCount = items.filter((i) => i.is_completed).length;
+        return successResponse(c, {
+            items,
+            summary: {
+                total: items.length,
+                completed: completedCount,
+                in_progress: items.length - completedCount
+            }
+        });
+    } catch (e: any) {
+        console.error('Error fetching post-lecture overview:', e);
         return errorResponse(c, e.message, 500);
     }
 });
@@ -480,9 +730,18 @@ app.get('/:id/results', authMiddleware, async (c) => {
         }
         if (!survey.subject_title) survey.subject_title = survey.subject_name || survey.course_title || '';
 
-        const effectiveTeacherId = survey.teacher_id != null ? survey.teacher_id : survey.course_teacher_id;
-        if (user.role === 'teacher' && effectiveTeacherId != null && effectiveTeacherId !== user.userId) {
-            return errorResponse(c, '본인이 담당하는 과정의 설문만 조회할 수 있습니다', 403);
+        if (user.role === 'teacher') {
+            const scope = await getTeacherScope(DB, user.userId);
+            const allowed = isSurveyInTeacherScope({
+                teacher_id: survey.teacher_id,
+                course_teacher_id: survey.course_teacher_id,
+                teacher_name: survey.teacher_name,
+                session_id: survey.session_id,
+                course_id: survey.course_id
+            }, scope);
+            if (!allowed) {
+                return errorResponse(c, '본인이 담당하는 과정의 설문만 조회할 수 있습니다', 403);
+            }
         }
 
         // 응답 통계
@@ -559,12 +818,24 @@ app.get('/:id/results', authMiddleware, async (c) => {
             totalTargetCount = t?.total ?? 0;
         }
 
+        const todayKst = getTodayKst();
+        const completion = computeSurveyCompletion(survey, responses.length, totalTargetCount, todayKst);
+        const ratingQs = questionStats.filter((q: any) => q.question_type === 'rating' && q.total_responses > 0);
+        const overallAverage = ratingQs.length > 0
+            ? Number((ratingQs.reduce((acc: number, q: any) => acc + Number(q.average || 0), 0) / ratingQs.length).toFixed(2))
+            : null;
+        const latestSubmitted = responses.length > 0 ? (responses[0] as any).submitted_at : null;
+        survey.survey_date = survey.start_date || survey.end_date || (latestSubmitted ? String(latestSubmitted).slice(0, 10) : String(survey.created_at || '').slice(0, 10));
+
         return successResponse(c, {
             survey,
             stats: {
                 total_responses: responses.length,
                 total_target: totalTargetCount,
-                response_rate: totalTargetCount > 0 ? (responses.length / totalTargetCount * 100).toFixed(1) : 0
+                response_rate: totalTargetCount > 0 ? (responses.length / totalTargetCount * 100).toFixed(1) : (responses.length > 0 ? '100.0' : '0'),
+                overall_average: overallAverage,
+                is_completed: completion.is_completed,
+                completion_reason: completion.completion_reason
             },
             question_stats: questionStats,
             responses: responses || []
@@ -840,9 +1111,18 @@ app.get('/:id/responses/:response_id', authMiddleware, async (c) => {
 
         if (!survey) return notFoundResponse(c, 'Survey not found');
 
-        const effectiveTeacherId = survey.teacher_id != null ? survey.teacher_id : survey.course_teacher_id;
-        if (user.role === 'teacher' && effectiveTeacherId != null && effectiveTeacherId !== user.userId) {
-            return errorResponse(c, '본인이 담당하는 과정의 설문만 조회할 수 있습니다', 403);
+        if (user.role === 'teacher') {
+            const scope = await getTeacherScope(DB, user.userId);
+            const allowed = isSurveyInTeacherScope({
+                teacher_id: survey.teacher_id,
+                course_teacher_id: survey.course_teacher_id,
+                teacher_name: survey.teacher_name,
+                session_id: survey.session_id,
+                course_id: survey.course_id
+            }, scope);
+            if (!allowed) {
+                return errorResponse(c, '본인이 담당하는 과정의 설문만 조회할 수 있습니다', 403);
+            }
         }
 
         const response: any = await DB.prepare(`

@@ -397,10 +397,26 @@ export const adminLmsSurveysHtml = (sidebar: string = hrdSidebar('courses')) => 
                 var rate = total > 0 ? Math.round((count / total) * 100) : 0;
                 var startDate = (s.start_date || '').split('T')[0];
                 var endDate = (s.end_date || '').split('T')[0];
-                var previewHref = '/admin/courses/' + courseId + '/lms/surveys/' + s.id + '/preview' + (isHrd ? '?type=hrd' : '');
+                var basePrefix = window.location.pathname.indexOf('/teacher/') === 0 ? '/teacher' : '/admin';
+                var qsSuffix = window.location.search || (isHrd ? '?type=hrd' : '');
+                var previewHref = basePrefix + '/courses/' + courseId + '/lms/surveys/' + s.id + '/preview' + qsSuffix;
+                var resultsHref = basePrefix + '/courses/' + courseId + '/lms/surveys/' + s.id + '/results' + qsSuffix;
+                var printHref = resultsHref + (qsSuffix ? '&' : '?') + 'autoprint=1';
                 var typeAttr = String(s.type || '').split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
                 var titleSafe = String(s.title || '-').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
                 var courseTitleSafe = String(s.course_title || '-').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
+                var isPostLecture = s.type === 'post_lecture';
+                var isSurveyCompleted = !!s.is_completed;
+                var resultActionHtml = '';
+                if (isPostLecture && !isSurveyCompleted) {
+                    resultActionHtml =
+                        '<a href="' + resultsHref + '" class="text-amber-600 hover:underline text-xs font-bold mr-2">중간결과</a>' +
+                        '<a href="' + printHref + '" target="_blank" class="text-slate-600 hover:underline text-xs font-bold mr-3"><i class="fas fa-print mr-0.5"></i>인쇄</a>';
+                } else {
+                    resultActionHtml =
+                        '<a href="' + resultsHref + '" class="text-blue-600 hover:underline text-xs font-bold mr-2">' + (isPostLecture ? '분석표' : '결과분석') + '</a>' +
+                        (isPostLecture ? '<a href="' + printHref + '" target="_blank" class="text-slate-700 hover:underline text-xs font-bold mr-3"><i class="fas fa-print mr-0.5"></i>인쇄</a>' : '<span class="mr-1"></span>');
+                }
                 return '<tr class="hover:bg-gray-50 transition">' +
                     '<td class="px-6 py-4 whitespace-nowrap">' + typeLabel + '</td>' +
                     '<td class="px-6 py-4">' +
@@ -412,11 +428,11 @@ export const adminLmsSurveysHtml = (sidebar: string = hrdSidebar('courses')) => 
                     '<td class="px-6 py-4 text-center"><div class="flex items-center justify-center gap-2"><span class="text-sm font-bold text-gray-700">' + count + '/' + total + '</span><span class="text-xs text-gray-400">(' + rate + '%)</span></div>' +
                     '<div class="w-full bg-gray-100 rounded-full h-1.5 mt-1 max-w-[100px] mx-auto"><div class="bg-blue-500 h-1.5 rounded-full" style="width:' + rate + '%"></div></div></td>' +
                     '<td class="px-6 py-4 text-center">' + statusLabel + '</td>' +
-                    '<td class="px-6 py-4 text-right">' +
+                    '<td class="px-6 py-4 text-right whitespace-nowrap">' +
                     (s.status !== 'active' ? '<button type="button" class="btn-survey-start text-green-600 hover:underline text-xs font-bold mr-3" data-id="' + s.id + '">설문진행</button>' : '') +
                     (s.status === 'active' ? '<button type="button" class="btn-survey-close text-orange-600 hover:underline text-xs font-bold mr-3" data-id="' + s.id + '">진행종료</button>' : '') +
                     '<a href="' + previewHref + '" target="_blank" class="text-amber-600 hover:underline text-xs font-bold mr-3">미리보기</a>' +
-                    '<a href="/admin/courses/' + courseId + '/lms/surveys/' + s.id + '/results' + (isHrd ? '?type=hrd' : '') + '" class="text-blue-600 hover:underline text-xs font-bold mr-3">결과분석</a>' +
+                    resultActionHtml +
                     '<button type="button" class="btn-edit-survey text-indigo-600 hover:underline text-xs font-bold mr-3" data-id="' + s.id + '" data-type="' + typeAttr + '">수정</button>' +
                     '<button type="button" class="btn-delete-survey text-red-600 hover:underline text-xs font-bold" data-id="' + s.id + '">삭제</button>' +
                     '</td></tr>';
