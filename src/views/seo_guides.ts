@@ -912,9 +912,15 @@ function articleGraphNode(page: GuidePage, title: string, description: string, m
         headline: title,
         description,
         inLanguage: 'ko-KR',
+        datePublished: modified,
         dateModified: modified,
         mainEntityOfPage: { '@id': `${url}#webpage` },
-        author: { '@id': `${SITE_ORIGIN}/#organization` },
+        author: {
+            '@type': 'Organization',
+            '@id': `${SITE_ORIGIN}/#organization`,
+            name: SITE_NAME,
+            url: `${SITE_ORIGIN}/`,
+        },
         publisher: { '@id': `${SITE_ORIGIN}/#organization` },
         ...(page.entities?.length ? { about: page.entities.map((e) => ({ '@id': e['@id'] })) } : {}),
         ...(page.sources?.length ? { citation: page.sources.map((s) => s.href) } : {}),
@@ -965,7 +971,7 @@ export function seoGuideHtml(slug: string): string | null {
 
     const cards = page.layout === 'cards';
     const path = `/guides/${page.slug}`;
-    const modified = PAGE_LASTMOD[path];
+    const modified = PAGE_LASTMOD[path] || '2026-12-15';
     const seo = getSeoOptionsForPath(path) || { title: page.h1, description: page.lead, path };
     const primaryLinks = page.links.filter((l) => l.primary);
     const primary = primaryLinks[0] || page.links[0];
@@ -1050,8 +1056,7 @@ export function seoGuideHtml(slug: string): string | null {
                 ...seo,
                 extraJsonLd: [
                     faqGraphNode(page),
-                    howToForGuide(page),
-                    modified ? articleGraphNode(page, seo.title, seo.description || page.lead, modified) : null,
+                    articleGraphNode(page, seo.title, seo.description || page.lead, modified),
                     ...(page.entities ?? []),
                 ].filter(Boolean),
             }

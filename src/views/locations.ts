@@ -48,9 +48,17 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
     const copy = isHub
         ? {
             title: '오시는 길 | 홍대·구미·전주 3D프린팅 학원',
+            pageTitle: '오시는 길 | 홍대·구미·전주 3D프린팅 학원 - 와우쓰리디',
             lead: '와우쓰리디 홍대·구미·전주 3D프린팅 교육센터 주소, 전화, 대중교통을 안내합니다. 아래 탭에서 센터별 지도를 확인하세요.',
         }
-        : campusCopy[initialTab];
+        : {
+            ...campusCopy[initialTab],
+            pageTitle: initialTab === 'hongdae'
+                ? '홍대 3D프린팅 학원 오시는 길 - 상수역 | 와우쓰리디홍대센터'
+                : initialTab === 'gumi'
+                ? '구미 3D프린팅 학원 오시는 길 | 와우쓰리디 구미센터'
+                : '전주 3D프린팅 교육 오시는 길 | 와우쓰리디 전주센터',
+        };
     const allFaqs = isHub ? hubFaqs : campusCopy[initialTab].faqs;
     const faqJsonLd = {
         '@context': 'https://schema.org',
@@ -79,7 +87,7 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${copy.title} - 와우쓰리디홍대센터</title>
+    <title>${copy.pageTitle}</title>
     <meta name="description" content="${copy.lead}">
     <meta name="kakao-map-appkey" content="${appKey.replace(/"/g, '&quot;')}">
     <link rel="stylesheet" href="/static/tailwind-app.css">
@@ -126,31 +134,32 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
         <!-- 탭 메뉴 -->
         <div class="flex justify-center mb-12">
             <div class="inline-flex rounded-md shadow-sm" role="group">
-                <button type="button" onclick="switchTab('hongdae')" id="tab-hongdae" class="tab-btn active px-6 py-3 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-2 focus:ring-primary-700 focus:text-primary-700">
+                <button type="button" onclick="switchTab('hongdae')" id="tab-hongdae" class="tab-btn ${initialTab === 'hongdae' ? 'active' : ''} px-6 py-3 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-2 focus:ring-primary-700 focus:text-primary-700">
                     서울 홍대센터
                 </button>
-                <button type="button" onclick="switchTab('gumi')" id="tab-gumi" class="tab-btn px-6 py-3 text-sm font-medium text-gray-900 bg-white border-t border-b border-gray-200 hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-2 focus:ring-primary-700 focus:text-primary-700">
+                <button type="button" onclick="switchTab('gumi')" id="tab-gumi" class="tab-btn ${initialTab === 'gumi' ? 'active' : ''} px-6 py-3 text-sm font-medium text-gray-900 bg-white border-t border-b border-gray-200 hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-2 focus:ring-primary-700 focus:text-primary-700">
                     경북 구미센터
                 </button>
-                <button type="button" onclick="switchTab('jeonju')" id="tab-jeonju" class="tab-btn px-6 py-3 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-r-lg hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-2 focus:ring-primary-700 focus:text-primary-700">
+                <button type="button" onclick="switchTab('jeonju')" id="tab-jeonju" class="tab-btn ${initialTab === 'jeonju' ? 'active' : ''} px-6 py-3 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-r-lg hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-2 focus:ring-primary-700 focus:text-primary-700">
                     전북 전주센터
                 </button>
             </div>
         </div>
 
         <!-- 홍대센터 컨텐츠 -->
-        <div id="content-hongdae" class="center-content">
+        <div id="content-hongdae" class="center-content ${initialTab === 'hongdae' ? '' : 'hidden'}">
             <div class="bg-white rounded-lg shadow-lg overflow-hidden">
-                <!-- 지도 영역 (카카오맵 또는 플레이스홀더) -->
-                <div class="relative w-full h-96 bg-gray-200" style="min-height: 24rem;">
+                <!-- 지도 영역 (카카오맵 또는 기본 임베드 지도) -->
+                <div class="relative w-full h-96 bg-slate-100" style="min-height: 24rem;">
                     <div id="map-hongdae" class="absolute inset-0 w-full h-full" style="z-index: 0;"></div>
-                    <div id="map-hongdae-placeholder" class="absolute inset-0 flex items-center justify-center bg-gray-200" style="z-index: 1;">
-                        <div class="text-center px-4 max-w-md">
-                            <i class="fas fa-map-marked-alt text-6xl text-gray-400 mb-4"></i>
-                            <p class="text-gray-500 font-medium">서울 홍대센터 지도</p>
-                            <p class="text-xs text-gray-400 mt-2" id="map-hongdae-msg">카카오맵 JavaScript 키를 설정하면 지도가 표시됩니다.</p>
-                            <a href="/admin/settings" class="inline-block mt-3 text-xs font-bold text-primary-600 hover:underline">관리자 · 훈련기관 정보설정</a>
-                        </div>
+                    <div id="map-hongdae-placeholder" class="absolute inset-0 w-full h-full bg-slate-100" style="z-index: 1;">
+                        <iframe
+                            title="와우쓰리디 홍대센터 위치 지도"
+                            src="https://maps.google.com/maps?q=%EC%84%9C%EC%9A%B8%ED%8A%B9%EB%B3%84%EC%8B%9C+%EB%A7%88%ED%8F%AC%EA%B5%AC+%EB%8F%85%EB%A7%89%EB%A1%9C+93&hl=ko&z=17&output=embed"
+                            class="w-full h-full border-0"
+                            loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
+                        ></iframe>
                     </div>
                 </div>
                 <div class="px-4 py-3 sm:px-6 bg-slate-50 border-b border-slate-100 flex flex-wrap gap-2 justify-center sm:justify-start">
@@ -161,6 +170,10 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                     <a id="maplink-hongdae" href="https://map.kakao.com/link/map/%EC%99%80%EC%9A%B0%EC%93%B0%EB%A6%AC%EB%94%94%ED%99%8D%EB%8C%80%EC%84%BC%ED%84%B0,37.5475,126.9240" target="_blank" rel="noopener noreferrer"
                         class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-100 transition min-h-[44px]">
                         <i class="fas fa-external-link-alt"></i> 지도 크게 보기
+                    </a>
+                    <a href="https://map.naver.com/p/search/%EC%84%9C%EC%9A%B8%ED%8A%B9%EB%B3%84%EC%8B%9C%20%EB%A7%88%ED%8F%AC%EA%B5%AC%20%EB%8F%85%EB%A7%89%EB%A1%9C%2093" target="_blank" rel="noopener noreferrer"
+                        class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#03C75A] text-white font-bold text-sm hover:brightness-95 transition min-h-[44px]">
+                        <i class="fas fa-map-pin"></i> 네이버 지도
                     </a>
                 </div>
                 
@@ -177,7 +190,7 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">전화</span>
-                                    <span>02-3144-3137</span>
+                                    <a href="tel:02-3144-3137" class="font-semibold text-primary-700 hover:underline">02-3144-3137</a>
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">팩스</span>
@@ -186,6 +199,10 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">이메일</span>
                                     <span>wow3d16@naver.com</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-20 flex-shrink-0">상담시간</span>
+                                    <span>평일 10:00~19:00 · 토요일 10:00~16:00 (일·공휴일 휴무)</span>
                                 </li>
                             </ul>
                         </div>
@@ -197,13 +214,13 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0 text-green-600"><i class="fas fa-subway"></i> 지하철</span>
                                     <div>
-                                        <p><span class="inline-block px-2 py-0.5 bg-green-100 text-green-800 text-xs font-bold rounded mr-1">6호선</span> 상수역 2번 출구 전방 50m</p>
+                                        <p><span class="inline-block px-2 py-0.5 bg-green-100 text-green-800 text-xs font-bold rounded mr-1">6호선</span> 상수역 2번 출구 전방 50m (도보 1분)</p>
                                     </div>
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0 text-blue-600"><i class="fas fa-bus"></i> 버스</span>
                                     <div>
-                                        <p>6호선 상수역2번 출구 전방 100m</p>
+                                        <p>상수역 2번 출구 정류장 하차 후 전방 100m</p>
                                     </div>
                                 </li>
                             </ul>
@@ -214,27 +231,32 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
         </div>
 
         <!-- 구미센터 컨텐츠 -->
-        <div id="content-gumi" class="center-content hidden">
+        <div id="content-gumi" class="center-content ${initialTab === 'gumi' ? '' : 'hidden'}">
             <div class="bg-white rounded-lg shadow-lg overflow-hidden">
-                <div class="relative w-full h-96 bg-gray-200" style="min-height: 24rem;">
+                <div class="relative w-full h-96 bg-slate-100" style="min-height: 24rem;">
                     <div id="map-gumi" class="absolute inset-0 w-full h-full" style="z-index: 0;"></div>
-                    <div id="map-gumi-placeholder" class="absolute inset-0 flex items-center justify-center bg-gray-200" style="z-index: 1;">
-                        <div class="text-center px-4 max-w-md">
-                            <i class="fas fa-map-marked-alt text-6xl text-gray-400 mb-4"></i>
-                            <p class="text-gray-500 font-medium">경북 구미센터 지도</p>
-                            <p class="text-xs text-gray-400 mt-2" id="map-gumi-msg">카카오맵 JavaScript 키를 설정하면 지도가 표시됩니다.</p>
-                            <a href="/admin/settings" class="inline-block mt-3 text-xs font-bold text-primary-600 hover:underline">관리자 · 훈련기관 정보설정</a>
-                        </div>
+                    <div id="map-gumi-placeholder" class="absolute inset-0 w-full h-full bg-slate-100" style="z-index: 1;">
+                        <iframe
+                            title="와우쓰리디 구미센터 위치 지도"
+                            src="https://maps.google.com/maps?q=%EA%B2%BD%EC%83%81%EB%B6%81%EB%8F%84+%EA%B5%AC%EB%AF%B8%EC%8B%9C+%EC%82%B0%ED%98%B8%EB%8C%80%EB%A1%9C+253&hl=ko&z=16&output=embed"
+                            class="w-full h-full border-0"
+                            loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
+                        ></iframe>
                     </div>
                 </div>
                 <div class="px-4 py-3 sm:px-6 bg-slate-50 border-b border-slate-100 flex flex-wrap gap-2 justify-center sm:justify-start">
-                    <a id="dir-gumi" href="#" target="_blank" rel="noopener noreferrer"
+                    <a id="dir-gumi" href="https://map.kakao.com/link/to/%EC%99%80%EC%9A%B0%EC%93%B0%EB%A6%AC%EB%94%94%EA%B5%AC%EB%AF%B8%EC%84%BC%ED%84%B0,36.1145,128.3640" target="_blank" rel="noopener noreferrer"
                         class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#FEE500] text-slate-900 font-black text-sm hover:brightness-95 transition shadow-sm min-h-[44px]">
                         <i class="fas fa-directions"></i> 카카오맵 길찾기
                     </a>
-                    <a id="maplink-gumi" href="#" target="_blank" rel="noopener noreferrer"
+                    <a id="maplink-gumi" href="https://map.kakao.com/link/map/%EC%99%80%EC%9A%B0%EC%93%B0%EB%A6%AC%EB%94%94%EA%B5%AC%EB%AF%B8%EC%84%BC%ED%84%B0,36.1145,128.3640" target="_blank" rel="noopener noreferrer"
                         class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-100 transition min-h-[44px]">
                         <i class="fas fa-external-link-alt"></i> 지도 크게 보기
+                    </a>
+                    <a href="https://map.naver.com/p/search/%EA%B2%BD%EC%83%81%EB%B6%81%EB%8F%84%20%EA%B5%AC%EB%AF%B8%EC%8B%9C%20%EC%82%B0%ED%98%B8%EB%8C%80%EB%A1%9C%20253" target="_blank" rel="noopener noreferrer"
+                        class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#03C75A] text-white font-bold text-sm hover:brightness-95 transition min-h-[44px]">
+                        <i class="fas fa-map-pin"></i> 네이버 지도
                     </a>
                 </div>
                 
@@ -251,11 +273,15 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">전화</span>
-                                    <span>054-464-3137</span>
+                                    <a href="tel:054-464-3137" class="font-semibold text-green-700 hover:underline">054-464-3137</a>
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">이메일</span>
                                     <span>wow3d16@naver.com</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-20 flex-shrink-0">상담시간</span>
+                                    <span>평일 10:00~19:00 (주말·공휴일 사전 예약)</span>
                                 </li>
                             </ul>
                         </div>
@@ -264,8 +290,8 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                                 <i class="fas fa-info-circle text-green-600 mr-2"></i> 센터 소개
                             </h3>
                             <p class="text-gray-600 leading-relaxed">
-                                경북 지역의 첨단 의료기술 교육을 선도하는 구미센터입니다. 
-                                최신 3D 프린팅 장비와 전문 강사진을 통해 실무 중심의 교육을 제공합니다.
+                                경북 구미 지역의 3D프린팅·3D모델링 실무 및 국비지원 교육을 운영하는 와우쓰리디 구미센터입니다.
+                                구미첨단의료기술타워 내 실습실과 3D프린팅 장비, 전문 강사진을 통해 제조·제품설계·자격증 대비 실무 교육을 제공합니다.
                             </p>
                         </div>
                     </div>
@@ -274,27 +300,32 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
         </div>
 
         <!-- 전주센터 컨텐츠 -->
-        <div id="content-jeonju" class="center-content hidden">
+        <div id="content-jeonju" class="center-content ${initialTab === 'jeonju' ? '' : 'hidden'}">
             <div class="bg-white rounded-lg shadow-lg overflow-hidden">
-                <div class="relative w-full h-96 bg-gray-200" style="min-height: 24rem;">
+                <div class="relative w-full h-96 bg-slate-100" style="min-height: 24rem;">
                     <div id="map-jeonju" class="absolute inset-0 w-full h-full" style="z-index: 0;"></div>
-                    <div id="map-jeonju-placeholder" class="absolute inset-0 flex items-center justify-center bg-gray-200" style="z-index: 1;">
-                        <div class="text-center px-4 max-w-md">
-                            <i class="fas fa-map-marked-alt text-6xl text-gray-400 mb-4"></i>
-                            <p class="text-gray-500 font-medium">전북 전주센터 지도</p>
-                            <p class="text-xs text-gray-400 mt-2" id="map-jeonju-msg">카카오맵 JavaScript 키를 설정하면 지도가 표시됩니다.</p>
-                            <a href="/admin/settings" class="inline-block mt-3 text-xs font-bold text-primary-600 hover:underline">관리자 · 훈련기관 정보설정</a>
-                        </div>
+                    <div id="map-jeonju-placeholder" class="absolute inset-0 w-full h-full bg-slate-100" style="z-index: 1;">
+                        <iframe
+                            title="와우쓰리디 전주센터 위치 지도"
+                            src="https://maps.google.com/maps?q=%EC%A0%84%EB%B6%81%ED%8A%B9%EB%B3%84%EC%9E%90%EC%B9%98%EB%8F%84+%EC%A0%84%EC%A3%BC%EC%8B%9C+%EB%8D%95%EC%A7%84%EA%B5%AC+%EB%B0%98%EB%A3%A1%EB%A1%9C+109&hl=ko&z=16&output=embed"
+                            class="w-full h-full border-0"
+                            loading="lazy"
+                            referrerpolicy="no-referrer-when-downgrade"
+                        ></iframe>
                     </div>
                 </div>
                 <div class="px-4 py-3 sm:px-6 bg-slate-50 border-b border-slate-100 flex flex-wrap gap-2 justify-center sm:justify-start">
-                    <a id="dir-jeonju" href="#" target="_blank" rel="noopener noreferrer"
+                    <a id="dir-jeonju" href="https://map.kakao.com/link/to/%EC%99%80%EC%9A%B0%EC%93%B0%EB%A6%AC%EB%94%94%EC%A0%84%EC%A3%BC%EC%84%BC%ED%84%B0,35.8478,127.0645" target="_blank" rel="noopener noreferrer"
                         class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#FEE500] text-slate-900 font-black text-sm hover:brightness-95 transition shadow-sm min-h-[44px]">
                         <i class="fas fa-directions"></i> 카카오맵 길찾기
                     </a>
-                    <a id="maplink-jeonju" href="#" target="_blank" rel="noopener noreferrer"
+                    <a id="maplink-jeonju" href="https://map.kakao.com/link/map/%EC%99%80%EC%9A%B0%EC%93%B0%EB%A6%AC%EB%94%94%EC%A0%84%EC%A3%BC%EC%84%BC%ED%84%B0,35.8478,127.0645" target="_blank" rel="noopener noreferrer"
                         class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-100 transition min-h-[44px]">
                         <i class="fas fa-external-link-alt"></i> 지도 크게 보기
+                    </a>
+                    <a href="https://map.naver.com/p/search/%EC%A0%84%EB%B6%81%ED%8A%B9%EB%B3%84%EC%9E%90%EC%B9%98%EB%8F%84%20%EC%A0%84%EC%A3%BC%EC%8B%9C%20%EB%8D%95%EC%A7%84%EA%B5%AC%20%EB%B0%98%EB%A3%A1%EB%A1%9C%20109" target="_blank" rel="noopener noreferrer"
+                        class="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#03C75A] text-white font-bold text-sm hover:brightness-95 transition min-h-[44px]">
+                        <i class="fas fa-map-pin"></i> 네이버 지도
                     </a>
                 </div>
                 
@@ -307,15 +338,19 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                             <ul class="space-y-4 text-gray-600">
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">주소</span>
-                                    <span>전북 전주시 덕진구 반룡로 109 207호 (팔복동, 테크노빌 A동)</span>
+                                    <span>전북특별자치도 전주시 덕진구 반룡로 109 207호 (팔복동, 테크노빌 A동)</span>
                                 </li>
                                 <li class="flex items-start">
-                                    <span class="font-bold w-20 flex-shrink-0">전화</span>
-                                    <span>02-3144-3137</span>
+                                    <span class="font-bold w-20 flex-shrink-0">상담전화</span>
+                                    <span><a href="tel:02-3144-3137" class="font-semibold text-orange-700 hover:underline">02-3144-3137</a> <span class="text-xs text-gray-400">(대표 상담전화 연결)</span></span>
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">이메일</span>
                                     <span>wow3d16@naver.com</span>
+                                </li>
+                                <li class="flex items-start">
+                                    <span class="font-bold w-20 flex-shrink-0">상담시간</span>
+                                    <span>평일 10:00~19:00 (주말·공휴일 사전 예약)</span>
                                 </li>
                             </ul>
                         </div>
@@ -390,22 +425,9 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
             if (locationMaps[center] && locationMaps[center].map) locationMaps[center].map.relayout();
         }
 
-        function setPlaceholderMessage(centerId, msg) {
-            var ph = document.getElementById('map-' + centerId + '-placeholder');
-            if (!ph) return;
-            var p = ph.querySelector('p.text-xs') || document.getElementById('map-' + centerId + '-msg');
-            if (p) p.textContent = msg;
-        }
-
-        function mapLoadFailMessage() {
-            var origin = window.location.origin || '';
-            return '지도 스크립트 로드 실패. 카카오 디벨로퍼스 → 플랫폼 키 → JavaScript 키 → JavaScript SDK 도메인에 「' + origin + '」을 등록했는지 확인하세요. (관리자 > 훈련기관 정보설정)';
-        }
-
         function renderMap(centerId, coords) {
             var el = document.getElementById('map-' + centerId);
             var ph = document.getElementById('map-' + centerId + '-placeholder');
-            var c = CENTERS[centerId];
             var kakao = window.kakao;
             var lat = coords.getLat();
             var lng = coords.getLng();
@@ -425,8 +447,7 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
         function initMap(centerId) {
             if (locationMaps[centerId]) return;
             var el = document.getElementById('map-' + centerId);
-            var ph = document.getElementById('map-' + centerId + '-placeholder');
-            if (!el || !ph) return;
+            if (!el) return;
             var c = CENTERS[centerId];
             if (!c) return;
             var kakao = window.kakao;
@@ -434,12 +455,9 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
             var geocoder = kakao.maps.services && new kakao.maps.services.Geocoder();
             if (geocoder) {
                 geocoder.addressSearch(c.address, function(result, status) {
-                    var coords;
-                    if (status === kakao.maps.services.Status.OK && result && result[0]) {
-                        coords = new kakao.maps.LatLng(result[0].y, result[0].x);
-                    } else {
-                        coords = new kakao.maps.LatLng(c.lat, c.lng);
-                    }
+                    var coords = (status === kakao.maps.services.Status.OK && result && result[0])
+                        ? new kakao.maps.LatLng(result[0].y, result[0].x)
+                        : new kakao.maps.LatLng(c.lat, c.lng);
                     renderMap(centerId, coords);
                 });
             } else {
@@ -447,32 +465,22 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
             }
         }
 
-        (function loadKakaoMap() {
+        function loadKakaoMapIfConfigured() {
             var meta = document.querySelector('meta[name="kakao-map-appkey"]');
             var appkey = (meta && meta.getAttribute('content')) ? meta.getAttribute('content').trim() : '';
-            if (!appkey) {
-                ['hongdae','gumi','jeonju'].forEach(function(id) {
-                    setPlaceholderMessage(id, '카카오맵 JavaScript 키가 없습니다. 관리자 > 훈련기관 정보설정에서 키를 저장하세요.');
-                });
-                return;
-            }
+            if (!appkey) return;
             var s = document.createElement('script');
             s.src = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + encodeURIComponent(appkey) + '&autoload=false&libraries=services';
             s.async = true;
             s.onload = function() {
-                if (typeof window.kakao === 'undefined' || !window.kakao.maps) {
-                    ['hongdae','gumi','jeonju'].forEach(function(id) { setPlaceholderMessage(id, mapLoadFailMessage()); });
-                    return;
-                }
+                if (typeof window.kakao === 'undefined' || !window.kakao.maps) return;
                 window.kakao.maps.load(function() {
                     initMap(${JSON.stringify(initialTab)});
                 });
             };
-            s.onerror = function() {
-                ['hongdae','gumi','jeonju'].forEach(function(id) { setPlaceholderMessage(id, mapLoadFailMessage()); });
-            };
             document.head.appendChild(s);
-        })();
+        }
+        loadKakaoMapIfConfigured();
         switchTab(${JSON.stringify(initialTab)});
     </script>
 </body>

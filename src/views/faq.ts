@@ -15,11 +15,30 @@ function escapeHtml(value: string): string {
         .replace(/'/g, '&#39;');
 }
 
+function normalizeFaqText(value: string): string {
+    return String(value || '')
+        .replace(/\\r\\n/g, '\n')
+        .replace(/\\n/g, '\n')
+        .replace(/\r\n/g, '\n')
+        .trim();
+}
+
+function linkifyInternalPaths(escaped: string): string {
+    return escaped.replace(
+        /(^|[\s(])(\/(?:guides\/[a-z0-9/-]+|locations(?:\/[a-z0-9-]+)?|course-sessions|tomorrow-learning-card|online-consulting|faq|reviews|greeting|llms\.txt))(?=[\s.,)\]]|$)/gi,
+        '$1<a href="$2" class="font-bold text-indigo-700 underline hover:no-underline">$2</a>'
+    );
+}
+
 export function faqPageHtml(items: PublicFaq[]): string {
+    const normalizedItems = items.map((item) => ({
+        title: normalizeFaqText(item.title),
+        answer: normalizeFaqText(item.answer),
+    }));
     const faqJsonLd = {
         '@context': 'https://schema.org',
         '@type': 'FAQPage',
-        mainEntity: items.map((item) => ({
+        mainEntity: normalizedItems.map((item) => ({
             '@type': 'Question',
             name: item.title,
             acceptedAnswer: {
@@ -28,17 +47,17 @@ export function faqPageHtml(items: PublicFaq[]): string {
             },
         })),
     };
-    const structuredData = items.length
+    const structuredData = normalizedItems.length
         ? `<script type="application/ld+json">${JSON.stringify(faqJsonLd).replace(/</g, '\\u003c')}</script>`
         : '';
-    const cards = items.length
-        ? items.map((item, index) => `
+    const cards = normalizedItems.length
+        ? normalizedItems.map((item, index) => `
             <details class="group rounded-2xl border border-slate-200/60 bg-white shadow-sm overflow-hidden bento-card">
                 <summary class="flex cursor-pointer list-none items-center justify-between gap-4 p-5 sm:p-6 font-black tracking-tight text-slate-900">
                     <span><span class="mr-3 text-indigo-600">Q${index + 1}.</span>${escapeHtml(item.title)}</span>
                     <i class="fas fa-chevron-down text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true"></i>
                 </summary>
-                <div class="border-t border-slate-100 px-5 py-5 sm:px-6 text-slate-700 leading-7 whitespace-pre-line">${escapeHtml(item.answer)}</div>
+                <div class="border-t border-slate-100 px-5 py-5 sm:px-6 text-slate-700 leading-7 whitespace-pre-line">${linkifyInternalPaths(escapeHtml(item.answer))}</div>
             </details>
         `).join('')
         : `
@@ -58,7 +77,8 @@ export function faqPageHtml(items: PublicFaq[]): string {
                     ${publicBreadcrumbNavHtml('/faq')}
                     <p class="mb-3 text-sm font-black uppercase tracking-[0.2em] text-indigo-600">FAQ</p>
                     <h1 class="text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">자주 묻는 질문</h1>
-                    <p class="mt-4 max-w-2xl leading-7 text-slate-600">국비지원, 내일배움카드, 3D프린터 국가자격증(기능사), 무료교육 오해, 홍대·구미·전주 센터에 대해 자주 문의하시는 내용을 답변드립니다. 센터·제도 상세는 아래 대표 가이드 URL을 우선 참고하세요.</p>
+                    <p class="mt-2 text-xs font-bold text-slate-500">2026년 고용노동부·한국산업인력공단 기준 · 최종 확인 2026.12.15 (고용24·큐넷 공식 공지 우선)</p>
+                    <p class="mt-3 max-w-2xl leading-7 text-slate-600">국비지원, 내일배움카드, 3D프린터 국가자격증(기능사), 무료교육 오해, 홍대·구미·전주 센터에 대해 자주 문의하시는 내용을 답변드립니다. 센터·제도 상세는 아래 대표 가이드 URL을 우선 참고하세요.</p>
                     <div class="mt-5 flex flex-wrap gap-2">
                         <a href="/guides/national-support" class="inline-flex rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700">국비지원</a>
                         <a href="/guides/craftsman-license" class="inline-flex rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700">기능사·국가자격</a>

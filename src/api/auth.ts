@@ -197,6 +197,13 @@ auth.post('/login', async (c) => {
     // 비밀번호 제외하고 반환 (초기 로그인 여부 포함)
     const { password: _, ...userWithoutPassword } = user;
 
+    // 서버 측 SSR 경로(/admin 등) 인증 확인을 위한 HttpOnly 쿠키 동기화
+    const isHttps = (c.req.url || '').startsWith('https://');
+    c.header(
+      'Set-Cookie',
+      `auth_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${isHttps ? '; Secure' : ''}`
+    );
+
     return successResponse(c, {
       user: userWithoutPassword,
       token

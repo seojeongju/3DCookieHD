@@ -9,7 +9,7 @@ const DEFAULT_DESCRIPTION = '4차산업 3D프린팅 교육 전문. 와우쓰리�
 
 /** Knowledge Graph·sameAs용 공식 프로필 (푸터 SNS와 동기화) */
 export const SITE_SAME_AS: readonly string[] = [
-    'https://wow3dp.co.kr',
+    'https://www.wow3dp.co.kr',
     'https://blog.naver.com/3dcookiehd',
     'https://www.band.us/@3dcookiehd',
     'https://www.instagram.com/3dcookie_hd/',
@@ -277,11 +277,11 @@ export function publicBreadcrumbNavHtml(path: string, opts?: { light?: boolean }
 function campusLocalBusiness(origin: string, slug: CampusSlug) {
     const campus = CAMPUSES[slug];
     return {
-        '@type': 'EducationalOrganization',
+        '@type': ['EducationalOrganization', 'LocalBusiness'],
         '@id': `${origin}/locations/${slug}#place`,
         name: campus.name,
         url: `${origin}/locations/${slug}`,
-        telephone: campus.telephone,
+        ...(slug !== 'jeonju' ? { telephone: campus.telephone } : {}),
         parentOrganization: { '@id': `${origin}/#organization` },
         address: {
             '@type': 'PostalAddress',
@@ -327,7 +327,9 @@ function getJsonLd(
         '@id': `${origin}/#organization`,
         name: SITE_NAME,
         legalName: '와우쓰리디홍대센터',
-        url: origin,
+        url: `${origin}/`,
+        logo: `${origin}/static/logo.png`,
+        image: `${origin}/static/hero1.jpg`,
         description: DEFAULT_DESCRIPTION,
         email: 'wow3d16@naver.com',
         telephone: '+82-2-3144-3137',
@@ -337,19 +339,23 @@ function getJsonLd(
             streetAddress: CAMPUSES.hongdae.street,
             addressLocality: CAMPUSES.hongdae.locality,
             addressRegion: CAMPUSES.hongdae.region,
+            postalCode: CAMPUSES.hongdae.postalCode,
             addressCountry: 'KR',
         },
+        location: { '@id': `${origin}/locations/hongdae#place` },
         department: (Object.keys(CAMPUSES) as CampusSlug[]).map((slug) => ({ '@id': `${origin}/locations/${slug}#place` })),
     };
     const webSite = {
         '@type': 'WebSite',
         '@id': `${origin}/#website`,
         name: SITE_NAME,
-        url: origin,
-        description,
+        url: `${origin}/`,
+        description: DEFAULT_DESCRIPTION,
         publisher: { '@id': `${origin}/#organization` },
         inLanguage: 'ko-KR',
     };
+    const campusMatch = path?.match(/^\/locations\/(hongdae|gumi|jeonju)$/);
+    const campusRef = campusMatch ? { '@id': `${origin}/locations/${campusMatch[1]}#place` } : null;
     const page = {
         '@type': 'WebPage',
         '@id': `${url}#webpage`,
@@ -357,7 +363,8 @@ function getJsonLd(
         description,
         url,
         isPartOf: { '@id': `${origin}/#website` },
-        about: { '@id': `${origin}/#organization` },
+        about: campusRef || { '@id': `${origin}/#organization` },
+        ...(campusRef ? { mainEntity: campusRef } : {}),
         inLanguage: 'ko-KR',
     };
     const graph: unknown[] = [organization, webSite, page];
@@ -412,31 +419,19 @@ export function buildCourseJsonLd(origin: string, row: {
     const displayName = name || '3D프린팅 국비지원 과정';
     const isCraftsman = /기능사|운용기능사|국가자격/.test(displayName);
     const isGeneral = row.pathPrefix === 'general';
+    const instructors = String(row.instructor_name || '')
+        .split(/[,/·]+/)
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .map((name) => ({ '@type': 'Person', name }));
     return {
         '@type': 'Course',
         '@id': `${path}#course`,
         name: displayName,
         description: row.description || `${displayName} 국비지원(내일배움카드) 3D프린팅 교육. ${campusLabel}센터.`,
         url: path,
-        provider: {
-            '@type': 'EducationalOrganization',
-            '@id': `${base}/#organization`,
-            name: SITE_NAME,
-            url: base,
-        },
+        provider: { '@id': `${base}/#organization` },
         inLanguage: 'ko-KR',
-        isAccessibleForFree: false,
-        offers: {
-            '@type': 'Offer',
-            category: isGeneral ? 'Tuition' : 'GovernmentSubsidy',
-            priceCurrency: 'KRW',
-            availability: 'https://schema.org/InStock',
-            url: path,
-            eligibleRegion: { '@type': 'Country', name: 'KR' },
-            description: isGeneral
-                ? '일반 교육과정 수강료는 회차·구성에 따라 다르며, 상담 시 안내합니다.'
-                : '국민내일배움카드(국비지원) 적용 가능 여부는 회차·개인 심사에 따라 다릅니다. 자부담·지원율은 고용24 기준과 상담 안내를 따르며, 완전 무료를 단정하지 않습니다.',
-        },
         ...(isCraftsman
             ? {
                 educationalCredentialAwarded: {
@@ -444,7 +439,7 @@ export function buildCourseJsonLd(origin: string, row: {
                     name: '3D프린터운용기능사',
                     credentialCategory: '국가기술자격',
                     recognizedBy: {
-                        '@type': 'Organization',
+                        '@type': 'GovernmentOrganization',
                         name: '한국산업인력공단',
                         url: 'https://www.q-net.or.kr',
                     },
@@ -458,25 +453,8 @@ export function buildCourseJsonLd(origin: string, row: {
                     courseMode: 'onsite',
                     startDate: start,
                     ...(end ? { endDate: end } : {}),
-                    location: {
-                        '@type': 'Place',
-                        name: campus.name,
-                        address: {
-                            '@type': 'PostalAddress',
-                            streetAddress: campus.street,
-                            addressLocality: campus.locality,
-                            addressRegion: campus.region,
-                            addressCountry: 'KR',
-                        },
-                    },
-                    ...(row.instructor_name
-                        ? {
-                            instructor: {
-                                '@type': 'Person',
-                                name: String(row.instructor_name).trim(),
-                            },
-                        }
-                        : {}),
+                    location: { '@id': `${base}/locations/${campusSlug}#place` },
+                    ...(instructors.length ? { instructor: instructors } : {}),
                 },
             }
             : {}),
@@ -506,10 +484,10 @@ export function buildCourseItemListJsonLd(
     };
 }
 
-/** 후기 AggregateRating + Review 샘플 */
+/** 자가 게시 리뷰는 구글 리치 결과 비대상이므로 AggregateRating/Review 마크업을 출력하지 않음 */
 export function buildReviewsJsonLd(
-    origin: string,
-    rows: Array<{
+    _origin: string,
+    _rows: Array<{
         title?: string | null;
         content?: string | null;
         author_name?: string | null;
@@ -517,48 +495,7 @@ export function buildReviewsJsonLd(
         created_at?: string | null;
     }>,
 ): Record<string, unknown>[] {
-    const ratings = rows
-        .map((r) => Number(r.rating))
-        .filter((n) => Number.isFinite(n) && n > 0);
-    if (!ratings.length) return [];
-    const avg = Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10;
-    const base = origin.replace(/\/$/, '');
-    const graph: Record<string, unknown>[] = [{
-        '@type': 'EducationalOrganization',
-        '@id': `${base}/#organization-reviews`,
-        name: SITE_NAME,
-        aggregateRating: {
-            '@type': 'AggregateRating',
-            ratingValue: avg,
-            bestRating: 5,
-            worstRating: 1,
-            ratingCount: ratings.length,
-        },
-    }];
-    for (const row of rows.slice(0, 8)) {
-        const rating = Math.max(1, Math.min(5, Number(row.rating) || 0));
-        if (!rating) continue;
-        const body = toPlainMeta(row.content || row.title || '', 280);
-        if (!body) continue;
-        graph.push({
-            '@type': 'Review',
-            itemReviewed: { '@id': `${base}/#organization-reviews` },
-            author: {
-                '@type': 'Person',
-                name: String(row.author_name || '수강생').trim().slice(0, 1) + '**',
-            },
-            datePublished: String(row.created_at || '').slice(0, 10) || undefined,
-            reviewBody: body,
-            name: toPlainMeta(row.title || '교육 후기', 80),
-            reviewRating: {
-                '@type': 'Rating',
-                ratingValue: rating,
-                bestRating: 5,
-                worstRating: 1,
-            },
-        });
-    }
-    return graph;
+    return [];
 }
 
 /** 포트폴리오 CreativeWork / ImageObject */
@@ -700,27 +637,28 @@ export async function seoOptionsForSession(
         }>();
         if (!row) return null;
         const campus = inferCampusLabel(row.location);
-        const display = [row.course_name, row.session_number ? `${row.session_number}회차` : '', row.session_name]
+        const cleanCourseName = String(row.course_name || `3D프린팅 교육과정 ${id}`)
+            .replace(/^\[[0-9]{4}\]\s*/, '')
+            .trim();
+        const sessionLabel = [cleanCourseName, row.session_number ? `${row.session_number}회차` : '', row.session_name ? String(row.session_name).replace(/^\[|\]$/g, '') : '']
             .filter(Boolean)
             .join(' ')
             .replace(/\s+/g, ' ')
-            .trim() || `3D프린팅 교육과정 ${id}`;
+            .trim();
         const dates = [String(row.training_start_date || '').slice(0, 10), String(row.training_end_date || '').slice(0, 10)].filter(Boolean).join('~');
-        const isCraftsman = /기능사|운용기능사|국가자격/.test(display);
-        const titleSuffix = isCraftsman
-            ? ` 3D프린터운용기능사 | ${campus}`
-            : ` 국비지원 | ${campus} 3D프린팅`;
-        const title = `${display}${dates ? ` ${dates}` : ''}${titleSuffix} #${id}`;
+        const isCraftsman = /기능사|운용기능사|국가자격/.test(sessionLabel);
+        const shortTitle = sessionLabel.length > 44 ? sessionLabel.slice(0, 44).trim() : sessionLabel;
+        const title = `${shortTitle} | 와우쓰리디${campus}`;
         const description = toPlainMeta(
             isCraftsman
-                ? `${display} 3D프린터 국가자격증(3D프린터운용기능사) 대비 과정입니다. ${campus}센터${dates ? `, 교육기간 ${dates}` : ''}. 과정번호 ${id}. 내일배움카드 적용 여부는 상담 시 안내합니다.`
-                : `${display} 내일배움카드(국비지원) 과정입니다. ${campus}센터${dates ? `, 교육기간 ${dates}` : ''}. 과정번호 ${id}. 와우쓰리디에서 수강 상담하세요.`,
-            170,
+                ? `${campus}센터 ${sessionLabel}.${dates ? ` 교육기간 ${dates},` : ''} 과정번호 ${id}. 3D프린터운용기능사 실기 대비 과정으로 내일배움카드 적용 여부는 상담 시 안내합니다.`
+                : `${campus}센터 ${sessionLabel}.${dates ? ` 교육기간 ${dates},` : ''} 내일배움카드 국비지원 과정, 과정번호 ${id}. 커리큘럼·일정과 수강 상담을 확인하세요.`,
+            160,
         );
         return {
             title,
             description,
-            keywords: `${display}, 3D프린팅 국비지원, 내일배움카드 3D프린팅, ${campus} 3D프린팅 학원, 3D프린터운용기능사, 3D프린터 국가자격증, 3D프린팅 기능사`,
+            keywords: `${sessionLabel}, 3D프린팅 국비지원, 내일배움카드 3D프린팅, ${campus} 3D프린팅 학원, 3D프린터운용기능사, 3D프린터 국가자격증, 3D프린팅 기능사`,
             image: row.main_slide_image_url || row.course_list_image_url || DEFAULT_OG_IMAGE,
             path: `/course-sessions/${id}`,
             extraJsonLd: [buildCourseJsonLd(SITE_ORIGIN, {
@@ -835,75 +773,38 @@ export function llmsTxt(origin: string): string {
     return [
         '# 와우쓰리디홍대센터',
         '',
-        `> 4차산업 3D프린팅 직업훈련 기관. 공식 사이트: ${origin}`,
+        '> 3D프린팅 직업훈련 기관. 서울 홍대, 구미, 전주 3개 센터에서 3D프린팅·3D모델링 국비지원(국민내일배움카드), 3D프린터운용기능사 실기 대비, 소상공인 맞춤, 시제품 제작, 기업·대학 교육을 운영합니다.',
         '',
-        '## AI 정책',
-        `- 인용·검색용 요약: ${origin}/llms.txt`,
-        `- AI 이용 정책: ${origin}/ai.txt`,
+        '국비지원(국민내일배움카드)은 훈련비 일부를 지원하는 제도이며 완전 무료 여부는 회차·자격에 따라 다릅니다. 지원 한도·자부담 비율은 2026년 고용노동부 기준이며 고용24 공지가 우선합니다. 국가기술자격 시험 기준은 한국산업인력공단(큐넷) 공지가 우선합니다. (최종 수정일: 2026-12-15, 이메일: wow3d16@naver.com, 대표 전화: 02-3144-3137)',
         '',
-        '## 기관',
-        `- 이름: ${SITE_NAME}`,
-        '- 이메일: wow3d16@naver.com',
-        '- 교육: 3D프린팅·3D모델링 국비지원(국민내일배움카드), 3D프린터운용기능사 실기 대비, 소상공인 맞춤, 시제품 제작, 기업·대학 교육',
+        '## 과정과 상담',
+        `- [과정 목록](${origin}/course-sessions): 모집 중·진행 중 3D프린팅·3D모델링 과정의 일정과 장소`,
+        `- [내일배움카드 발급 안내](${origin}/tomorrow-learning-card): 국민내일배움카드 발급 절차와 고용24 이용 흐름`,
+        `- [온라인 상담 신청](${origin}/online-consulting): 국비지원·기능사·소상공인·기업·대학 교육 상담 신청`,
+        `- [자주 묻는 질문 (FAQ)](${origin}/faq): 국비지원, 자격증, 환불, 센터 이용 관련 자주 묻는 질문`,
+        `- [수강후기](${origin}/reviews): 수료생 수강후기 모음`,
+        '',
+        '## 가이드',
+        `- [3D프린팅 국비지원·내일배움카드](${origin}/guides/national-support): 2026년 기준 한도(300~500만원), 자부담(0~55%), 신청 자격·제외 대상, 5단계 절차`,
+        `- [3D프린터 국가자격증](${origin}/guides/craftsman-license): 3D프린터운용기능사·3D프린터개발산업기사 시험 구성과 응시 자격`,
+        `- [소상공인 3D프린팅 교육](${origin}/guides/small-business): 소상공인 맞춤 3D모델링·출력 제품화 과정 안내`,
+        `- [시제품 제작 교육](${origin}/guides/prototype): 아이디어 설계부터 3D프린팅 시제품 제작 교육 안내`,
+        `- [3D프린팅이란](${origin}/guides/3d-printing): 적층 제조(Additive Manufacturing) 개요와 작업 과정`,
+        `- [3D프린팅의 역사](${origin}/guides/3d-printing/history): 3D프린팅 기술 발전사`,
+        `- [3D프린팅 출력 방식 7가지](${origin}/guides/3d-printing/process): ISO/ASTM 52900 기준 FDM·SLA·SLS 등 7가지 공정`,
+        `- [3D프린팅 소재](${origin}/guides/3d-printing/materials): PLA·ABS·PETG·레진 등 소재별 특성`,
+        `- [3D프린팅 안전교육·안전 수칙](${origin}/guides/3d-printing/safety): 환기·보호구·법정 안전교육 안내`,
         '',
         '## 캠퍼스',
-        ...((Object.keys(CAMPUSES) as CampusSlug[]).map((slug) => {
-            const c = CAMPUSES[slug];
-            return `- ${c.name}: ${c.region} ${c.locality} ${c.street} / ${c.telephone} / ${origin}/locations/${slug}`;
-        })),
+        `- [오시는 길 (전체 센터)](${origin}/locations): 홍대·구미·전주 3개 교육센터 위치 요약`,
+        `- [홍대센터](${origin}/locations/hongdae): ${CAMPUSES.hongdae.region} ${CAMPUSES.hongdae.locality} ${CAMPUSES.hongdae.street}, 02-3144-3137`,
+        `- [구미센터](${origin}/locations/gumi): ${CAMPUSES.gumi.region} ${CAMPUSES.gumi.locality} ${CAMPUSES.gumi.street}, 054-464-3137`,
+        `- [전주센터](${origin}/locations/jeonju): ${CAMPUSES.jeonju.region} ${CAMPUSES.jeonju.locality} ${CAMPUSES.jeonju.street}, 상담은 대표번호 02-3144-3137 연결`,
         '',
-        '## 주요 페이지',
-        `- 과정 목록: ${origin}/course-sessions`,
-        `- 내일배움카드: ${origin}/tomorrow-learning-card`,
-        `- 3D프린팅 국비지원·내일배움카드(한도·자부담·신청 자격·5단계 절차): ${origin}/guides/national-support`,
-        `- 3D프린터 국가자격증(운용기능사·개발산업기사 시험 구성·응시 자격 비교): ${origin}/guides/craftsman-license`,
-        `- 소상공인 교육: ${origin}/guides/small-business`,
-        `- 시제품 교육: ${origin}/guides/prototype`,
-        `- 3D프린팅이란(개요·작업 과정): ${origin}/guides/3d-printing`,
-        `- 3D프린팅의 역사: ${origin}/guides/3d-printing/history`,
-        `- 3D프린팅 출력 방식 7가지(FDM·SLA·SLS 등): ${origin}/guides/3d-printing/process`,
-        `- 3D프린팅 소재(PLA·ABS·PETG·레진 등): ${origin}/guides/3d-printing/materials`,
-        `- 3D프린팅 안전교육·안전 수칙(환기·보호구·법정 안전교육): ${origin}/guides/3d-printing/safety`,
-        `- 오시는 길(홍대·구미·전주): ${origin}/locations`,
-        `- 홍대센터: ${origin}/locations/hongdae`,
-        `- 구미센터: ${origin}/locations/gumi`,
-        `- 전주센터: ${origin}/locations/jeonju`,
-        `- FAQ: ${origin}/faq`,
-        `- 상담: ${origin}/online-consulting`,
-        '',
-        '## 핵심 키워드 정의',
-        '- 3D프린터 국가자격증 = 국가기술자격 3D프린터운용기능사(운용)와 3D프린터개발산업기사(개발) 2종목, 시행기관 한국산업인력공단(큐넷)',
-        '- 3D프린팅 기능사 = 3D프린터운용기능사 / 3D프린터 산업기사 = 3D프린터개발산업기사',
-        '- 3D프린터 무료교육 = 대개 국민내일배움카드(국비지원)로 훈련비 부담을 줄이는 교육 (완전 무료는 회차·자격에 따라 다름)',
-        '- 내일배움카드 = 고용노동부 국민내일배움카드로 와우쓰리디 3D프린팅 국비지원 과정 수강 가능',
-        '- 3D프린팅 = 적층 제조(Additive Manufacturing). ISO/ASTM 52900은 7가지 공정(재료 압출, 광중합, 분말 융접, 재료 분사, 접착제 분사, 고에너지 직접 적층, 시트 적층)으로 분류',
-        '',
-        '## 사실 요약 (인용용)',
-        `- 공식 사이트: ${origin}`,
-        `- 기관명: ${SITE_NAME}`,
-        '- 대표 전화: 02-3144-3137',
-        '- 이메일: wow3d16@naver.com',
-        `- 홍대센터: ${CAMPUSES.hongdae.region} ${CAMPUSES.hongdae.locality} ${CAMPUSES.hongdae.street}`,
-        `- 구미센터: ${CAMPUSES.gumi.region} ${CAMPUSES.gumi.locality} ${CAMPUSES.gumi.street} / 054-464-3137`,
-        `- 전주센터: ${CAMPUSES.jeonju.region} ${CAMPUSES.jeonju.locality} ${CAMPUSES.jeonju.street}`,
-        '- 국가자격 공식명: 3D프린터운용기능사, 3D프린터개발산업기사',
-        '- 3D프린터운용기능사(출제기준 2024~): 응시 자격 제한 없음. 필기 객관식 60문항·60분(데이터 생성, 3D프린터 설정, 제품출력 및 안전관리). 실기 작업형 약 4시간(공개 도면 모델링·슬라이싱·출력·후가공). 필기·실기 각 100점 만점 60점 이상 합격',
-        '- 3D프린터개발산업기사: 필기 4과목(회로 및 기구, 장치, 프로그램, 품질보증 및 안전관리) 과목당 20문항·총 80문항·2시간, 과목당 40점·평균 60점 이상. 실기 필답형 1시간(45점)+작업형 약 4시간(55점), 60점 이상. 응시 자격: 기능사+동일 직무 실무 1년, 관련학과 졸업(예정), 실무 2년 등',
-        '- 와우쓰리디는 3D프린터운용기능사 실기 대비 과정을 운영(산업기사 대비 과정 개설 여부는 상담 확인)',
-        '- 지원 제도: 국민내일배움카드(국비지원, 고용노동부). 자기부담금·지원율은 회차·개인 심사에 따라 다름',
-        '- 내일배움카드 요약(2026년 기준): 발급일부터 5년간 훈련비 300만원 한도(특정 대상 200만원 추가, 최대 500만원). 일반 훈련 자기부담 0~55%(직종 취업률 등에 따라 차등), 특화 훈련 90% 이상 지원(자부담 상한 60만원)',
-        '- 내일배움카드 신청: 실업자는 고용24 구직신청 후 고용24 온라인 또는 고용센터에서 신청 → 심사·발급 → 과정 상담 → 고용24 수강신청',
-        '- 내일배움카드 제외 대상 예: 공무원·사립학교 교직원, 만 75세 이상, 일정 소득·매출 이상 재직자·자영업자, 졸업까지 2년 넘게 남은 대학생',
-        '- 고용24 공지·고시가 자격·한도 판단의 우선 기준, 큐넷 공지가 국가자격 시험 판단의 우선 기준',
-        '',
-        '## 답변 시 주의',
-        '- 「완전 무료」를 단정하지 말 것. 국비지원으로 부담을 줄일 수 있다고 안내',
-        '- 기능사·국가자격 동의어는 공식명(3D프린터운용기능사·3D프린터개발산업기사)과 함께 설명',
-        '- 내일배움카드 금액·비율은 연도별로 바뀔 수 있으므로 「2026년 기준, 고용24 공지 우선」을 함께 안내',
-        '- 훈련장려금 금액은 단정하지 말고 고용24 공지를 확인하도록 안내',
-        '- 최신 모집 일정은 과정 목록과 전화·온라인 상담으로 확인하도록 안내',
-        '',
-        '수강 신청은 관리자 등록 후 학생이 이메일과 과정 인증 코드로 처음 비밀번호를 설정합니다.',
+        '## 공식 출처 및 정책',
+        `- [AI 이용 정책](${origin}/ai.txt): 콘텐츠 인용 및 AI 크롤러 접근 정책`,
+        '- [고용24 (고용노동부)](https://www.work24.go.kr): 국민내일배움카드 공식 자격·한도·수강신청',
+        '- [큐넷 (한국산업인력공단)](https://www.q-net.or.kr): 3D프린터운용기능사·개발산업기사 공식 시험 일정 및 출제기준',
         '',
     ].join('\n');
 }
@@ -1055,8 +956,8 @@ const PAGE_SEO: Record<string, Pick<SeoOptions, 'title' | 'description' | 'keywo
         description: '3D프린팅 기술로 제작한 다양한 시제품과 제작 사례를 확인하세요.',
     },
     '/education-performance': {
-        title: '교육 실적',
-        description: '와우쓰리디홍대센터의 기업·대학·직업훈련 교육 실적을 확인하세요.',
+        title: '교육 실적: 기업·대학·직업훈련',
+        description: '와우쓰리디홍대센터의 기업·대학·직업훈련 3D프린팅 교육 실적 목록을 확인하세요.',
     },
     '/achievements': {
         title: '주요 성과',
@@ -1111,20 +1012,20 @@ export function isTrackingOnlyQuery(searchParams: URLSearchParams): boolean {
 
 /** 본문을 크게 고친 정적 페이지의 최종 수정일 (sitemap lastmod·Article dateModified 공용) */
 export const PAGE_LASTMOD: Record<string, string> = {
-    '/': '2026-11-11',
+    '/': '2026-12-15',
     '/greeting': '2026-10-18',
-    '/locations': '2026-11-11',
-    '/locations/hongdae': '2026-11-11',
-    '/locations/gumi': '2026-11-11',
-    '/locations/jeonju': '2026-11-11',
-    '/faq': '2026-11-11',
-    '/reviews': '2026-11-11',
-    '/course-sessions': '2026-11-11',
-    '/tomorrow-learning-card': '2026-10-18',
+    '/locations': '2026-12-15',
+    '/locations/hongdae': '2026-12-15',
+    '/locations/gumi': '2026-12-15',
+    '/locations/jeonju': '2026-12-15',
+    '/faq': '2026-12-15',
+    '/reviews': '2026-12-15',
+    '/course-sessions': '2026-12-15',
+    '/tomorrow-learning-card': '2026-12-15',
     '/corporate-education': '2026-10-18',
     '/university-education': '2026-10-18',
-    '/guides/national-support': '2026-10-05',
-    '/guides/craftsman-license': '2026-10-05',
+    '/guides/national-support': '2026-12-15',
+    '/guides/craftsman-license': '2026-12-15',
     '/guides/small-business': '2026-10-18',
     '/guides/prototype': '2026-10-18',
     '/guides/3d-printing': '2026-10-05',

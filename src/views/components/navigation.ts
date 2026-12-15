@@ -13,8 +13,8 @@ export const navigationHtml = (activeMenu = '') => `
                 <!-- 로고 -->
                 <div class="min-w-0 shrink flex items-center">
                     <a href="/" class="flex flex-col items-start group max-w-[min(100%,11rem)] sm:max-w-none">
-                        <img src="/static/logo.png" alt="WOW 3D" class="h-7 sm:h-9 w-auto object-contain mb-0.5">
-                        <span class="text-[11px] sm:text-xs md:text-sm text-gray-600 font-bold tracking-wider group-hover:text-primary-600 transition-colors truncate max-w-full">와우쓰리디홍대센터</span>
+                        <img src="/static/logo.png" alt="와우쓰리디홍대센터 로고" width="120" height="36" class="h-7 sm:h-9 w-auto object-contain mb-0.5">
+                        <span class="text-[11px] sm:text-xs md:text-sm text-gray-700 font-bold tracking-wider group-hover:text-primary-700 transition-colors truncate max-w-full">와우쓰리디홍대센터</span>
                     </a>
                 </div>
 
@@ -122,10 +122,15 @@ export const navigationHtml = (activeMenu = '') => `
 
                 ${socialLinksDesktopNavHtml()}
 
-                <!-- 우측 메뉴 (로그인/회원가입) -->
+                <!-- 우측 메뉴 (전화 상담 + 로그인/회원가입) -->
                 <div class="flex items-center gap-1 sm:gap-2 shrink-0" id="authMenu">
-                    <a href="/login" class="px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-0 flex items-center text-gray-500 hover:text-primary-600 font-medium text-xs sm:text-sm transition-colors whitespace-nowrap">로그인</a>
-                    <a href="/register" class="px-2.5 sm:px-4 py-2 min-h-[44px] sm:min-h-0 flex items-center bg-primary-500 hover:bg-primary-600 text-white text-xs sm:text-sm font-medium rounded-lg transition-colors shadow-sm whitespace-nowrap">회원가입</a>
+                    <a href="tel:02-3144-3137" aria-label="전화 상담 02-3144-3137" class="px-2.5 sm:px-3 py-2 min-h-[44px] sm:min-h-0 flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-600 hover:text-white font-bold text-xs sm:text-sm transition-colors whitespace-nowrap">
+                        <i class="fas fa-phone text-[11px]" aria-hidden="true"></i>
+                        <span class="hidden md:inline">02-3144-3137</span>
+                        <span class="md:hidden">전화</span>
+                    </a>
+                    <a href="/login" class="px-2 sm:px-3 py-2 min-h-[44px] sm:min-h-0 flex items-center text-gray-700 hover:text-primary-700 font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap">로그인</a>
+                    <a href="/register" class="px-2.5 sm:px-4 py-2 min-h-[44px] sm:min-h-0 flex items-center bg-primary-700 hover:bg-primary-800 text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors shadow-sm whitespace-nowrap">회원가입</a>
                 </div>
             </div>
         </div>

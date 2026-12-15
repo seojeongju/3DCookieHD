@@ -186,7 +186,7 @@ import {
 import { resolveLegacyHrdLmsRedirect } from './utils/lmsEntryUrl';
 import { publicNotFoundHtml } from './views/not_found';
 import { postDetailHtml } from './views/post_detail';
-import { configureJwtSecret } from './utils/jwt';
+import { configureJwtSecret, verifyToken } from './utils/jwt';
 import { ensureAttendanceEnrollmentType } from './utils/attendance_enrollment';
 import { ensureEnrollmentDropColumns } from './utils/enrollment_dropout';
 
@@ -235,6 +235,12 @@ app.use('*', async (c, next) => {
     if (noindex) {
         c.res.headers.set('X-Robots-Tag', 'noindex, nofollow');
     }
+    // 보안 헤더 (HSTS, nosniff, Referrer-Policy, X-Frame-Options, Permissions-Policy)
+    c.res.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    c.res.headers.set('X-Content-Type-Options', 'nosniff');
+    c.res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    c.res.headers.set('X-Frame-Options', 'SAMEORIGIN');
+    c.res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
     // GEO: AI·LLM이 llms.txt·ai.txt를 발견하도록 Link 헤더 제공
     c.res.headers.append('Link', `<${canonicalOrigin}/llms.txt>; rel="describedby"; type="text/plain"`);
     c.res.headers.append('Link', `<${canonicalOrigin}/ai.txt>; rel="describedby"; type="text/plain"`);
@@ -364,37 +370,24 @@ app.get('/ai.txt', (c) => {
     });
 });
 
-// robots.txt (네이버·구글 등 검색엔진 크롤러 안내)
+// robots.txt (네이버·구글·AI 검색 크롤러 정책 — 단일 그룹, 충돌 없음)
 app.get('/robots.txt', (c) => {
     const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
-    const aiBots = [
-        'GPTBot',
-        'ChatGPT-User',
-        'OAI-SearchBot',
-        'ClaudeBot',
-        'Claude-SearchBot',
-        'PerplexityBot',
-        'Google-Extended',
-        'Applebot-Extended',
-    ];
     const body = [
-        '# 사이트 정책 (앱 생성). Cloudflare Managed robots 규칙이 앞에 붙을 수 있음.',
-        '# GEO: 검색·인용용 AI 봇은 Allow. 학습(ai-train) 제한은 Cloudflare Content-Signal / AI Crawl Control에서 맞출 것.',
+        '# 와우쓰리디홍대센터 robots.txt',
         '# 정책 문서: ' + origin + '/ai.txt · LLM 요약: ' + origin + '/llms.txt',
         '',
         'User-agent: *',
+        'Content-Signal: search=yes,ai-train=no,use=reference',
         'Allow: /',
-        '# 관리·학습 영역 (색인 불필요)',
-        'Disallow: /admin/',
-        'Disallow: /teacher/',
-        'Disallow: /student/',
+        'Disallow: /admin',
+        'Disallow: /teacher',
+        'Disallow: /student',
         'Disallow: /api/',
         'Disallow: /login',
         'Disallow: /register',
         'Disallow: /reset-password',
-        '# 필터·검색 쿼리 URL은 대표 경로만 색인 (canonical + noindex와 병행)',
         'Disallow: /*?*',
-        '# 광고·유입 추적 파라미터는 크롤 허용 (대표 URL로 301 리다이렉트)',
         'Allow: /*?utm_source=',
         'Allow: /*?utm_medium=',
         'Allow: /*?utm_campaign=',
@@ -402,33 +395,43 @@ app.get('/robots.txt', (c) => {
         'Allow: /*?utm_content=',
         'Allow: /*?gclid=',
         'Allow: /*?fbclid=',
+        '',
+        '# 학습 목적 크롤러 (ai-train=no)',
+        'User-agent: GPTBot',
+        'User-agent: ClaudeBot',
+        'User-agent: Google-Extended',
+        'User-agent: Applebot-Extended',
+        'User-agent: CCBot',
+        'User-agent: Amazonbot',
+        'User-agent: Bytespider',
+        'User-agent: Diffbot',
+        'User-agent: omgili',
+        'User-agent: anthropic-ai',
+        'User-agent: Claude-Web',
+        'User-agent: cohere-ai',
+        'User-agent: MistralAI-Training',
+        'User-agent: meta-externalagent',
+        'User-agent: GoogleOther',
+        'User-agent: Google-CloudVertexBot',
+        'Disallow: /',
+        '',
+        '# 검색·사용자 요청 AI 봇: 공개 영역 허용, 비공개 경로 제외',
+        'User-agent: OAI-SearchBot',
+        'User-agent: ChatGPT-User',
+        'User-agent: Claude-SearchBot',
+        'User-agent: PerplexityBot',
+        'Content-Signal: search=yes,ai-train=no,use=reference',
+        'Allow: /',
+        'Disallow: /admin',
+        'Disallow: /teacher',
+        'Disallow: /student',
+        'Disallow: /api/',
+        'Disallow: /login',
+        'Disallow: /register',
+        'Disallow: /reset-password',
+        '',
         'Sitemap: ' + origin + '/sitemap.xml',
         'Sitemap: ' + origin + '/sitemap-images.xml',
-        '# LLM context: ' + origin + '/llms.txt',
-        '# AI policy: ' + origin + '/ai.txt',
-        '',
-        '# AI crawlers — 검색·인용 허용 (Cloudflare 대시보드에서 동일 봇 Disallow가 있으면 대시보드를 Allow/인용 허용으로 맞추세요)',
-        ...aiBots.flatMap((bot) => [
-            `User-agent: ${bot}`,
-            'Allow: /',
-            'Allow: /llms.txt',
-            'Allow: /ai.txt',
-            'Allow: /sitemap.xml',
-            'Allow: /sitemap-images.xml',
-            'Disallow: /admin/',
-            'Disallow: /teacher/',
-            'Disallow: /student/',
-            'Disallow: /api/',
-            'Disallow: /login',
-            'Disallow: /register',
-            'Disallow: /reset-password',
-            '',
-        ]),
-        'User-agent: Bytespider',
-        'Disallow: /admin/',
-        'Disallow: /teacher/',
-        'Disallow: /student/',
-        'Disallow: /api/',
         '',
     ].join('\n');
     return new Response(body, {
@@ -439,13 +442,14 @@ app.get('/robots.txt', (c) => {
     });
 });
 
-// sitemap.xml (정적 페이지 + 공개 과정·포트폴리오 상세)
+// sitemap.xml (정적 페이지 + 진행/모집중 과정·포트폴리오·공개 게시글)
 app.get('/sitemap.xml', async (c) => {
     const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
-    const entries: Array<{ path: string; lastmod?: string; priority: string }> = PUBLIC_PATHS.map((path) => ({
+    const todayKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const defaultStaticDate = '2026-12-15';
+    const entries: Array<{ path: string; lastmod?: string }> = PUBLIC_PATHS.map((path) => ({
         path,
-        lastmod: PAGE_LASTMOD[path],
-        priority: path === '/' ? '1.0' : path.startsWith('/guides/') ? '0.9' : '0.8',
+        lastmod: normalizeSitemapDate(PAGE_LASTMOD[path] || defaultStaticDate, todayKst),
     }));
 
     try {
@@ -453,21 +457,23 @@ app.get('/sitemap.xml', async (c) => {
         try {
             const result = await c.env.DB.prepare(`
                 SELECT id,
-                       COALESCE(training_end_date, training_start_date, created_at) AS lastmod
+                       COALESCE(updated_at, created_at) AS lastmod
                 FROM course_sessions
                 WHERE (homepage_exposed = 1 OR homepage_exposed IS NULL)
-                  AND LOWER(TRIM(COALESCE(status, ''))) <> 'closed'
+                  AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('closed', 'completed')
+                  AND (training_end_date IS NULL OR TRIM(training_end_date) = '' OR substr(training_end_date, 1, 10) >= ?)
                 ORDER BY id
-            `).all<{ id: number; lastmod?: string }>();
+            `).bind(todayKst).all<{ id: number; lastmod?: string }>();
             sessions = result.results || [];
         } catch {
             try {
-                const result = await c.env.DB.prepare(
-                    `SELECT id, COALESCE(training_end_date, training_start_date, created_at) AS lastmod
-                     FROM course_sessions
-                     WHERE LOWER(TRIM(COALESCE(status, ''))) <> 'closed'
-                     ORDER BY id`
-                ).all<{ id: number; lastmod?: string }>();
+                const result = await c.env.DB.prepare(`
+                    SELECT id, created_at AS lastmod
+                    FROM course_sessions
+                    WHERE LOWER(TRIM(COALESCE(status, ''))) NOT IN ('closed', 'completed')
+                      AND (training_end_date IS NULL OR TRIM(training_end_date) = '' OR substr(training_end_date, 1, 10) >= ?)
+                    ORDER BY id
+                `).bind(todayKst).all<{ id: number; lastmod?: string }>();
                 sessions = result.results || [];
             } catch (e) {
                 console.error('sitemap sessions query failed:', e);
@@ -476,8 +482,7 @@ app.get('/sitemap.xml', async (c) => {
         for (const row of sessions) {
             entries.push({
                 path: `/course-sessions/${row.id}`,
-                lastmod: normalizeSitemapDate(row.lastmod),
-                priority: '0.7',
+                lastmod: normalizeSitemapDate(row.lastmod, todayKst),
             });
         }
 
@@ -494,8 +499,7 @@ app.get('/sitemap.xml', async (c) => {
             for (const row of posts.results || []) {
                 entries.push({
                     path: `/posts/${row.id}`,
-                    lastmod: normalizeSitemapDate(row.lastmod),
-                    priority: '0.5',
+                    lastmod: normalizeSitemapDate(row.lastmod, todayKst),
                 });
             }
         } catch (e) {
@@ -504,36 +508,35 @@ app.get('/sitemap.xml', async (c) => {
 
         try {
             const courses = await c.env.DB.prepare(`
-                SELECT id, updated_at
+                SELECT id, COALESCE(updated_at, created_at) AS lastmod
                 FROM courses
                 WHERE status = 'active'
                 ORDER BY id
-            `).all<{ id: number; updated_at?: string }>();
+            `).all<{ id: number; lastmod?: string }>();
             for (const row of courses.results || []) {
                 entries.push({
                     path: `/courses/${row.id}`,
-                    lastmod: normalizeSitemapDate(row.updated_at),
-                    priority: '0.7',
+                    lastmod: normalizeSitemapDate(row.lastmod, todayKst),
                 });
             }
         } catch (e) {
             console.error('sitemap courses query failed:', e);
         }
 
-        let portfolios: Array<{ id: number; updated_at?: string; description?: string }> = [];
+        let portfolios: Array<{ id: number; updated_at?: string; created_at?: string; description?: string }> = [];
         try {
             const result = await c.env.DB.prepare(`
-                SELECT id, updated_at, description
+                SELECT id, updated_at, created_at, description
                 FROM student_portfolios
                 WHERE status IS NULL OR status = 'published'
                 ORDER BY id
-            `).all<{ id: number; updated_at?: string; description?: string }>();
+            `).all<{ id: number; updated_at?: string; created_at?: string; description?: string }>();
             portfolios = result.results || [];
         } catch {
             try {
                 const result = await c.env.DB.prepare(
-                    'SELECT id, updated_at, description FROM student_portfolios ORDER BY id'
-                ).all<{ id: number; updated_at?: string; description?: string }>();
+                    'SELECT id, updated_at, created_at, description FROM student_portfolios ORDER BY id'
+                ).all<{ id: number; updated_at?: string; created_at?: string; description?: string }>();
                 portfolios = result.results || [];
             } catch (e) {
                 console.error('sitemap portfolios query failed:', e);
@@ -544,8 +547,7 @@ app.get('/sitemap.xml', async (c) => {
             if (toPlainMeta(row.description || '', 400).length < 40) continue;
             entries.push({
                 path: `/portfolios/${row.id}`,
-                lastmod: normalizeSitemapDate(row.updated_at),
-                priority: '0.6',
+                lastmod: normalizeSitemapDate(row.updated_at || row.created_at, todayKst),
             });
         }
     } catch (error) {
@@ -554,10 +556,10 @@ app.get('/sitemap.xml', async (c) => {
     }
 
     try {
-        const urls = entries.map(({ path, lastmod, priority }) => {
+        const urls = entries.map(({ path, lastmod }) => {
             const loc = path === '/' ? origin + '/' : origin + path;
             const lastmodXml = lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : '';
-            return `  <url>\n    <loc>${escapeXml(loc)}</loc>${lastmodXml}\n    <changefreq>weekly</changefreq>\n    <priority>${priority}</priority>\n  </url>`;
+            return `  <url>\n    <loc>${escapeXml(loc)}</loc>${lastmodXml}\n  </url>`;
         }).join('\n');
         const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '\n</urlset>';
         return new Response(xml, {
@@ -568,7 +570,7 @@ app.get('/sitemap.xml', async (c) => {
         });
     } catch (error) {
         console.error('sitemap xml build failed:', error);
-        const fallback = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${escapeXml(origin + '/')}</loc><priority>1.0</priority></url>\n</urlset>`;
+        const fallback = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${escapeXml(origin + '/')}</loc></url>\n</urlset>`;
         return new Response(fallback, {
             status: 200,
             headers: {
@@ -579,21 +581,30 @@ app.get('/sitemap.xml', async (c) => {
     }
 });
 
-function normalizeSitemapDate(value?: string): string | undefined {
+function normalizeSitemapDate(value?: string, maxDate?: string): string | undefined {
     if (!value) return undefined;
     const match = String(value).match(/^([0-9]{4}-[0-9]{2}-[0-9]{2})/);
-    return match?.[1];
+    const date = match?.[1];
+    if (!date) return undefined;
+    if (maxDate && date > maxDate) return maxDate;
+    return date;
 }
 
-// 이미지 사이트맵 (포트폴리오·OG·과정 썸네일)
+// 이미지 사이트맵 (sitemap.xml과 동일 URL 소스, 중복 이미지 제거)
 app.get('/sitemap-images.xml', async (c) => {
     const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
-    const items: Array<{ loc: string; image: string; title: string }> = [
-        { loc: `${origin}/`, image: `${origin}/static/hero1.jpg`, title: '와우쓰리디홍대센터' },
-        { loc: `${origin}/guides/national-support`, image: `${origin}/static/og/guide-national-support.jpg`, title: '국비지원·내일배움카드' },
-        { loc: `${origin}/guides/craftsman-license`, image: `${origin}/static/og/guide-craftsman-license.jpg`, title: '3D프린터 국가자격증' },
-        { loc: `${origin}/guides/3d-printing`, image: `${origin}/static/og/learn-3d-printing.jpg`, title: '3D프린팅이란' },
-    ];
+    const todayKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const seenImages = new Set<string>();
+    const items: Array<{ loc: string; image: string; title: string }> = [];
+    const pushItem = (loc: string, image: string, title: string) => {
+        if (!image || seenImages.has(image)) return;
+        seenImages.add(image);
+        items.push({ loc, image, title });
+    };
+    pushItem(`${origin}/`, `${origin}/static/hero1.jpg`, '와우쓰리디홍대센터 3D프린팅 교육');
+    pushItem(`${origin}/guides/national-support`, `${origin}/static/og/guide-national-support.jpg`, '국비지원·내일배움카드 가이드');
+    pushItem(`${origin}/guides/craftsman-license`, `${origin}/static/og/guide-craftsman-license.jpg`, '3D프린터 국가자격증 가이드');
+    pushItem(`${origin}/guides/3d-printing`, `${origin}/static/og/learn-3d-printing.jpg`, '3D프린팅 기초 가이드');
     try {
         if (c.env.DB) {
             const portfolios = await c.env.DB.prepare(`
@@ -608,30 +619,34 @@ app.get('/sitemap-images.xml', async (c) => {
                 if (toPlainMeta(row.description || '', 400).length < 40) continue;
                 const img = String(row.thumbnail_url || '');
                 const image = img.startsWith('http') ? img : `${origin}${img.startsWith('/') ? '' : '/'}${img}`;
-                items.push({
-                    loc: `${origin}/portfolios/${row.id}`,
+                pushItem(
+                    `${origin}/portfolios/${row.id}`,
                     image,
-                    title: toPlainMeta(row.title || `포트폴리오 ${row.id}`, 120),
-                });
+                    toPlainMeta(row.title || `3D프린팅 포트폴리오 ${row.id}`, 120),
+                );
             }
             try {
                 const sessions = await c.env.DB.prepare(`
-                    SELECT id, COALESCE(main_slide_image_url, course_list_image_url) AS image_url
-                    FROM course_sessions
-                    WHERE COALESCE(main_slide_image_url, course_list_image_url) IS NOT NULL
-                      AND TRIM(COALESCE(main_slide_image_url, course_list_image_url)) <> ''
-                      AND LOWER(TRIM(COALESCE(status, ''))) <> 'closed'
-                    ORDER BY id DESC
+                    SELECT s.id, COALESCE(s.main_slide_image_url, s.course_list_image_url) AS image_url,
+                           a.name AS course_name
+                    FROM course_sessions s
+                    LEFT JOIN approved_courses a ON a.id = s.approved_course_id
+                    WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
+                      AND COALESCE(s.main_slide_image_url, s.course_list_image_url) IS NOT NULL
+                      AND TRIM(COALESCE(s.main_slide_image_url, s.course_list_image_url)) <> ''
+                      AND LOWER(TRIM(COALESCE(s.status, ''))) NOT IN ('closed', 'completed')
+                      AND (s.training_end_date IS NULL OR TRIM(s.training_end_date) = '' OR substr(s.training_end_date, 1, 10) >= ?)
+                    ORDER BY s.id DESC
                     LIMIT 200
-                `).all<{ id: number; image_url?: string }>();
+                `).bind(todayKst).all<{ id: number; image_url?: string; course_name?: string }>();
                 for (const row of sessions.results || []) {
                     const img = String(row.image_url || '');
                     const image = img.startsWith('http') ? img : `${origin}${img.startsWith('/') ? '' : '/'}${img}`;
-                    items.push({
-                        loc: `${origin}/course-sessions/${row.id}`,
+                    pushItem(
+                        `${origin}/course-sessions/${row.id}`,
                         image,
-                        title: `교육과정 ${row.id}`,
-                    });
+                        toPlainMeta(row.course_name || `교육과정 ${row.id}`, 120),
+                    );
                 }
             } catch { /* 컬럼 없으면 무시 */ }
         }
@@ -784,7 +799,30 @@ app.route('/api/analytics', analytics);
 app.route('/api/home', homeApi);
 app.route('/api/home-popups', homePopupsApi);
 
-app.get('/admin', (c) => c.html(adminDashboardHtml));
+function extractCookieToken(cookieHeader: string | undefined, name: string): string | null {
+    if (!cookieHeader) return null;
+    const parts = cookieHeader.split(';');
+    for (const part of parts) {
+        const idx = part.indexOf('=');
+        if (idx === -1) continue;
+        const k = part.slice(0, idx).trim();
+        if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+    return null;
+}
+
+app.get('/admin', async (c) => {
+    const token = extractCookieToken(c.req.header('Cookie'), 'auth_token');
+    if (token) {
+        try {
+            const payload = await verifyToken(token);
+            if (payload && payload.role === 'admin') {
+                return c.html(adminDashboardHtml);
+            }
+        } catch (_) { /* invalid or expired token */ }
+    }
+    return c.redirect('/login?redirect=%2Fadmin', 302);
+});
 app.get('/admin/analytics', (c) => c.html(adminAnalyticsHtml()));
 app.get('/admin/jobs', (c) => c.html(adminJobsListHtml));
 app.get('/admin/jobseekers', (c) => c.html(adminJobseekersListHtml));
@@ -1125,9 +1163,28 @@ app.get('/course-sessions', async (c) => {
                 WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
                   AND ${sqlWhereEffectiveActive('s')}
                 ORDER BY ${sqlOrderHomeCourses('s')}
-                LIMIT 12
+                LIMIT 50
             `).all();
             rows = applyEffectiveStatusToList((result.results || []) as any) as PublicSessionCard[];
+            try {
+                const generalRes = await c.env.DB.prepare(`
+                    SELECT
+                        'general' as source,
+                        id,
+                        title as course_name,
+                        category as category_name,
+                        status,
+                        start_date as training_start_date,
+                        end_date as training_end_date,
+                        COALESCE(NULLIF(TRIM(thumbnail_url), ''), '/static/course_placeholder.svg') as image_url
+                    FROM courses
+                    WHERE status = 'active'
+                    ORDER BY id DESC
+                    LIMIT 50
+                `).all();
+                const generalRows = (generalRes.results || []) as PublicSessionCard[];
+                rows = [...rows, ...generalRows];
+            } catch { /* ignore general fallback */ }
         }
     } catch (e) {
         console.error('course-sessions SSR list failed:', e);
@@ -1159,7 +1216,27 @@ app.get('/course-sessions/:id', async (c) => {
         ...facts,
     }));
 });
-app.get('/portfolios', (c) => c.html(portfoliosListHtml));
+app.get('/portfolios', async (c) => {
+    let rows: any[] = [];
+    try {
+        if (c.env.DB) {
+            const res = await c.env.DB.prepare(`
+                SELECT p.id, p.title, p.thumbnail_url, p.description, p.category, p.is_featured,
+                       u.name as student_name, c.title as course_title
+                FROM student_portfolios p
+                LEFT JOIN users u ON p.student_id = u.id
+                LEFT JOIN courses c ON p.course_id = c.id
+                WHERE p.status IS NULL OR p.status = 'published'
+                ORDER BY p.is_featured DESC, p.id DESC
+                LIMIT 200
+            `).all();
+            rows = res.results || [];
+        }
+    } catch (e) {
+        console.error('portfolios SSR list failed:', e);
+    }
+    return c.html(portfoliosListHtml(rows));
+});
 app.get('/portfolios/:id', async (c) => {
     const rawId = c.req.param('id');
     const id = Number(rawId);
@@ -1501,7 +1578,7 @@ app.get('/', (c) => {
           ${citationFactBlockHtml()}
         </div>`,
         'home',
-        '<link rel="preload" as="image" href="/static/hero1.jpg" fetchpriority="high"><link rel="alternate" type="text/plain" href="/llms.txt" title="LLM context"><link rel="alternate" type="text/plain" href="/ai.txt" title="AI access policy">',
+        '<link rel="preload" as="image" href="/static/hero1.webp" type="image/webp" fetchpriority="high"><link rel="alternate" type="text/plain" href="/llms.txt" title="LLM context"><link rel="alternate" type="text/plain" href="/ai.txt" title="AI access policy">',
     ));
 });
 
@@ -2372,9 +2449,7 @@ app.get('/teacher-admin', (c) => {
 // ============================================
 // 관리자 대시보드 페이지
 // ============================================
-app.get('/admin', (c) => {
-    return c.html(adminDashboardHtml);
-});
+// (중복 /admin 라우트 제거됨 — 상단 인증 가드 라우트 사용)
 
 // 관리자 - 채용공고 관리 페이지
 app.get('/admin/jobs', (c) => {
@@ -3009,7 +3084,8 @@ app.get('/online-consulting', (c) => {
                                                                                                                                         <head>
                                                                                                                                             <meta charset="UTF-8">
                                                                                                                                                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                                                                                                                                                    <title>온라인상담신청 - 와우쓰리디홍대센터</title>
+                                                                                                                                                    <title>3D프린팅 국비지원 교육 상담 신청 | 와우쓰리디홍대센터</title>
+                                                                                                                                                    <meta name="description" content="3D프린팅 국비지원·기능사·소상공인 과정 상담을 온라인으로 신청하세요. 전화 상담은 02-3144-3137.">
                                                                                                                                                     <link rel="stylesheet" href="/static/tailwind-app.css">
 <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
                                                                                                                                                         </head>
@@ -3020,7 +3096,7 @@ app.get('/online-consulting', (c) => {
                                                                                                                                                         <div class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white py-12">
                                                                                                                                                             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                                                                                                                                                                 <h1 class="text-4xl font-bold mb-4 flex items-center">
-                                                                                                                                                                    <i class="fas fa-comments mr-4"></i>
+                                                                                                                                                                    <i class="fas fa-comments mr-4" aria-hidden="true"></i>
                                                                                                                                                                     온라인 상담 신청
                                                                                                                                                                 </h1>
                                                                                                                                                                 <p class="text-xl text-blue-100">궁금하신 사항을 편하게 문의해주세요</p>
@@ -3032,37 +3108,37 @@ app.get('/online-consulting', (c) => {
                                                                                                                                                             <!-- 상담 신청 폼 -->
                                                                                                                                                             <div class="bg-white rounded-lg shadow-lg p-8 mb-8">
                                                                                                                                                                 <h2 class="text-2xl font-bold text-gray-800 mb-6">상담 신청서</h2>
-                                                                                                                                                                <form id="consultForm" class="space-y-6" onsubmit="return submitConsultation(event)">
+                                                                                                                                                                <form id="consultForm" action="/api/consultations" method="post" class="space-y-6" onsubmit="return submitConsultation(event)">
                                                                                                                                                                     <!-- 이름 -->
                                                                                                                                                                     <div>
-                                                                                                                                                                        <label class="block text-gray-700 font-semibold mb-2">
-                                                                                                                                                                            이름 <span class="text-red-500">*</span>
+                                                                                                                                                                        <label for="consult-name" class="block text-gray-700 font-semibold mb-2">
+                                                                                                                                                                            이름 <span class="text-red-500" aria-hidden="true">*</span>
                                                                                                                                                                         </label>
-                                                                                                                                                                        <input type="text" name="name" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" placeholder="이름을 입력해주세요" required>
+                                                                                                                                                                        <input type="text" id="consult-name" name="name" autocomplete="name" aria-required="true" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" placeholder="이름을 입력해주세요" required>
                                                                                                                                                                     </div>
 
                                                                                                                                                                     <!-- 연락처 -->
                                                                                                                                                                     <div>
-                                                                                                                                                                        <label class="block text-gray-700 font-semibold mb-2">
-                                                                                                                                                                            연락처 <span class="text-red-500">*</span>
+                                                                                                                                                                        <label for="consult-phone" class="block text-gray-700 font-semibold mb-2">
+                                                                                                                                                                            연락처 <span class="text-red-500" aria-hidden="true">*</span>
                                                                                                                                                                         </label>
-                                                                                                                                                                        <input type="tel" name="phone" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" placeholder="010-0000-0000" required>
+                                                                                                                                                                        <input type="tel" id="consult-phone" name="phone" autocomplete="tel" aria-required="true" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" placeholder="010-0000-0000" required>
                                                                                                                                                                     </div>
 
                                                                                                                                                                     <!-- 이메일 -->
                                                                                                                                                                     <div>
-                                                                                                                                                                        <label class="block text-gray-700 font-semibold mb-2">
-                                                                                                                                                                            이메일 <span class="text-red-500">*</span>
+                                                                                                                                                                        <label for="consult-email" class="block text-gray-700 font-semibold mb-2">
+                                                                                                                                                                            이메일 <span class="text-red-500" aria-hidden="true">*</span>
                                                                                                                                                                         </label>
-                                                                                                                                                                        <input type="email" name="email" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" placeholder="email@example.com" required>
+                                                                                                                                                                        <input type="email" id="consult-email" name="email" autocomplete="email" aria-required="true" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" placeholder="email@example.com" required>
                                                                                                                                                                     </div>
 
                                                                                                                                                                     <!-- 상담 유형 -->
                                                                                                                                                                     <div>
-                                                                                                                                                                        <label class="block text-gray-700 font-semibold mb-2">
-                                                                                                                                                                            상담 유형 <span class="text-red-500">*</span>
+                                                                                                                                                                        <label for="consult-category" class="block text-gray-700 font-semibold mb-2">
+                                                                                                                                                                            상담 유형 <span class="text-red-500" aria-hidden="true">*</span>
                                                                                                                                                                         </label>
-                                                                                                                                                                        <select name="category" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" required>
+                                                                                                                                                                        <select id="consult-category" name="category" aria-required="true" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" required>
                                                                                                                                                                             <option value="">선택해주세요</option>
                                                                                                                                                                             <option value="course">과정 문의</option>
                                                                                                                                                                             <option value="schedule">일정 문의</option>
@@ -3074,10 +3150,10 @@ app.get('/online-consulting', (c) => {
 
                                                                                                                                                                     <!-- 관심 과정 -->
                                                                                                                                                                     <div>
-                                                                                                                                                                        <label class="block text-gray-700 font-semibold mb-2">
+                                                                                                                                                                        <label for="consult-interest" class="block text-gray-700 font-semibold mb-2">
                                                                                                                                                                             관심 과정
                                                                                                                                                                         </label>
-                                                                                                                                                                        <select name="interest_course" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600">
+                                                                                                                                                                        <select id="consult-interest" name="interest_course" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600">
                                                                                                                                                                             <option value="">선택해주세요</option>
                                                                                                                                                                             <option value="basic">3D 프린팅 기초과정</option>
                                                                                                                                                                             <option value="fusion360">Fusion 360 모델링</option>
@@ -3089,19 +3165,21 @@ app.get('/online-consulting', (c) => {
 
                                                                                                                                                                     <!-- 상담 내용 -->
                                                                                                                                                                     <div>
-                                                                                                                                                                        <label class="block text-gray-700 font-semibold mb-2">
-                                                                                                                                                                            상담 내용 <span class="text-red-500">*</span>
+                                                                                                                                                                        <label for="consult-message" class="block text-gray-700 font-semibold mb-2">
+                                                                                                                                                                            상담 내용 <span class="text-red-500" aria-hidden="true">*</span>
                                                                                                                                                                         </label>
-                                                                                                                                                                        <textarea name="message" rows="6" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" placeholder="궁금하신 사항을 자유롭게 작성해주세요" required></textarea>
+                                                                                                                                                                        <textarea id="consult-message" name="message" rows="6" aria-required="true" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:border-primary-600" placeholder="궁금하신 사항을 자유롭게 작성해주세요" required></textarea>
                                                                                                                                                                     </div>
 
                                                                                                                                                                     <!-- 개인정보 동의 -->
                                                                                                                                                                     <div class="flex items-start">
-                                                                                                                                                                        <input type="checkbox" id="privacy" name="privacy_agree" class="mt-1 mr-2" required>
+                                                                                                                                                                        <input type="checkbox" id="privacy" name="privacy_agree" aria-required="true" class="mt-1 mr-2" required>
                                                                                                                                                                             <label for="privacy" class="text-sm text-gray-600">
                                                                                                                                                                                 개인정보 수집 및 이용에 동의합니다. (필수)
                                                                                                                                                                             </label>
                                                                                                                                                                     </div>
+
+                                                                                                                                                                    <div id="consultStatus" role="status" aria-live="polite" class="hidden rounded-lg px-4 py-3 text-sm font-semibold"></div>
 
                                                                                                                                                                     <!-- 제출 버튼 -->
                                                                                                                                                                     <button type="submit" id="consultSubmitBtn" class="w-full bg-primary-600 text-white py-4 rounded-lg font-semibold hover:bg-primary-700 transition text-lg">
@@ -3132,9 +3210,9 @@ app.get('/online-consulting', (c) => {
                                                                                                                                                                     <ul class="space-y-2 text-gray-700">
                                                                                                                                                                         <li><i class="fas fa-check text-green-600 mr-2"></i>이메일: wow3d16@naver.com</li>
                                                                                                                                                                         <li><i class="fas fa-check text-green-600 mr-2"></i>이메일: 3dcookiehd@naver.com</li>
-                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>홍대: 02-3144-3137</li>
-                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>구미: 054-464-3137</li>
-                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>전주: 02-3144-3137</li>
+                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>홍대: <a href="tel:02-3144-3137" class="font-semibold hover:underline">02-3144-3137</a></li>
+                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>구미: <a href="tel:054-464-3137" class="font-semibold hover:underline">054-464-3137</a></li>
+                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>전주: <a href="tel:02-3144-3137" class="font-semibold hover:underline">02-3144-3137</a> (대표 상담전화)</li>
                                                                                                                                                                     </ul>
                                                                                                                                                                 </div>
                                                                                                                                                             </div>

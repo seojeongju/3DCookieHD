@@ -239,27 +239,28 @@ export const homeHtml = `
     <!-- 히어로 섹션 -->
     <section class="hero-slider relative group" aria-label="메인 비주얼">
         <!-- 슬라이드 1 -->
-        <div class="hero-slide active" style="background-image: url('/static/hero1.jpg'); background-color: #2d5fa3;">
-            <div class="hero-overlay bg-gradient-to-r from-black/60 via-black/40 to-transparent"></div>
+        <div class="hero-slide active" style="background-image: url('/static/hero1.webp'); background-color: #2d5fa3;">
+            <div class="hero-overlay bg-gradient-to-r from-slate-950/75 via-slate-900/55 to-slate-900/20"></div>
             <div class="hero-content absolute inset-0 flex items-center">
                 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
                     <div class="max-w-2xl text-left">
-                        <p class="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs sm:text-sm font-bold text-white backdrop-blur-sm mb-4 animate-fade-in-up">
+                        <p class="inline-flex items-center gap-2 rounded-full border border-white/30 bg-slate-900/50 px-3 py-1.5 text-xs sm:text-sm font-bold text-white backdrop-blur-sm mb-4 animate-fade-in-up">
                             <i class="fas fa-wand-magic-sparkles text-violet-200" aria-hidden="true"></i>
                             상상을 현실로, 미래를 디자인하다
                         </p>
                         <h1 class="text-2xl sm:text-3xl md:text-5xl lg:text-6xl font-bold mb-3 sm:mb-4 lg:mb-6 drop-shadow-xl leading-tight text-white animate-fade-in-up">AI 3D모델링·3D프린팅<br>국비지원 교육</h1>
-                        <p class="text-base sm:text-lg md:text-xl lg:text-2xl mb-6 sm:mb-8 drop-shadow-md text-gray-100 animate-fade-in-up delay-100">와우쓰리디에서 AI를 활용한 3D모델링·3D프린팅 실무를<br class="hidden sm:inline"> 국비지원 과정으로 배우세요.</p>
-                        <div class="flex flex-col sm:flex-row gap-3 sm:gap-4 w-full max-w-md sm:max-w-none animate-fade-in-up delay-200">
-                            <a href="/course-sessions" class="bg-primary-600 text-white px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-bold hover:bg-primary-700 transition shadow-lg hover:shadow-primary-500/30 text-center w-full sm:w-auto min-h-[48px] flex items-center justify-center">과정 둘러보기</a>
-                            <a href="/online-consulting" class="bg-white/10 backdrop-blur-sm border border-white/30 text-white px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-bold hover:bg-white hover:text-primary-600 transition text-center w-full sm:w-auto min-h-[48px] flex items-center justify-center">상담 신청</a>
+                        <p class="text-base sm:text-lg md:text-xl lg:text-2xl font-medium mb-6 sm:mb-8 drop-shadow-md text-white animate-fade-in-up delay-100">와우쓰리디에서 AI를 활용한 3D모델링·3D프린팅 실무를<br class="hidden sm:inline"> 국비지원 과정으로 배우세요.</p>
+                        <div class="flex flex-col sm:flex-row gap-3 sm:gap-3.5 w-full max-w-md sm:max-w-none animate-fade-in-up delay-200">
+                            <a href="/course-sessions" class="bg-primary-700 text-white px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl font-bold hover:bg-primary-800 transition shadow-lg text-center w-full sm:w-auto min-h-[48px] flex items-center justify-center">과정 둘러보기</a>
+                            <a href="/online-consulting" class="bg-white text-slate-900 px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl font-bold hover:bg-slate-100 transition shadow-lg text-center w-full sm:w-auto min-h-[48px] flex items-center justify-center">상담 신청</a>
+                            <a href="tel:02-3144-3137" class="bg-emerald-600 text-white px-5 sm:px-6 py-3.5 sm:py-4 rounded-xl font-bold hover:bg-emerald-700 transition shadow-lg text-center w-full sm:w-auto min-h-[48px] inline-flex items-center justify-center gap-2"><i class="fas fa-phone text-sm" aria-hidden="true"></i>02-3144-3137</a>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
         <!-- 슬라이드 2 — AI 실무 교육 (지연 로드) -->
-        <div class="hero-slide" data-bg="/static/hero2.jpg" style="background-color: #4a90e2;">
+        <div class="hero-slide" data-bg="/static/hero2.webp" style="background-color: #4a90e2;">
             <div class="hero-overlay bg-gradient-to-r from-black/60 via-black/40 to-transparent"></div>
             <div class="hero-content absolute inset-0 flex items-center">
                 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
@@ -278,7 +279,7 @@ export const homeHtml = `
             </div>
         </div>
         <!-- 슬라이드 3 (지연 로드) -->
-        <div class="hero-slide" data-bg="/static/hero3.jpg" style="background-color: #5b9bd5;">
+        <div class="hero-slide" data-bg="/static/hero3.webp" style="background-color: #5b9bd5;">
             <div class="hero-overlay bg-gradient-to-r from-black/60 via-black/40 to-transparent"></div>
             <div class="hero-content absolute inset-0 flex items-center">
                 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
@@ -293,7 +294,7 @@ export const homeHtml = `
             </div>
         </div>
         <!-- 슬라이드 4 — AI 3D 전용 (지연 로드) -->
-        <div class="hero-slide" data-bg="/static/hero5.jpg" style="background-color: #6d28d9;">
+        <div class="hero-slide" data-bg="/static/hero5.webp" style="background-color: #6d28d9;">
             <div class="hero-overlay bg-gradient-to-r from-violet-950/70 via-indigo-900/55 to-transparent"></div>
             <div class="hero-content absolute inset-0 flex items-center">
                 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
@@ -365,11 +366,11 @@ export const homeHtml = `
             </div>
         </div>
 
-        <div class="hero-dots">
-            <div class="hero-dot active" onclick="setSlide(0)"></div>
-            <div class="hero-dot" onclick="setSlide(1)"></div>
-            <div class="hero-dot" onclick="setSlide(2)"></div>
-            <div class="hero-dot" onclick="setSlide(3)"></div>
+        <div class="hero-dots" role="tablist" aria-label="메인 배너 슬라이드 선택">
+            <button type="button" class="hero-dot active border-0 p-0" aria-label="슬라이드 1 보기" onclick="setSlide(0)"></button>
+            <button type="button" class="hero-dot border-0 p-0" aria-label="슬라이드 2 보기" onclick="setSlide(1)"></button>
+            <button type="button" class="hero-dot border-0 p-0" aria-label="슬라이드 3 보기" onclick="setSlide(2)"></button>
+            <button type="button" class="hero-dot border-0 p-0" aria-label="슬라이드 4 보기" onclick="setSlide(3)"></button>
         </div>
     </section>
 

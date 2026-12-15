@@ -7,7 +7,7 @@ export const footerHtml = () => `
             <!-- 회사 정보 -->
             <div>
                 <div class="flex items-center mb-6">
-                    <img src="/static/logo.png" alt="WOW 3D" class="h-9 mr-2" onerror="this.src='https://placehold.co/150x50/333/FFF?text=WOW3D'">
+                    <img src="/static/logo.png" alt="와우쓰리디홍대센터 로고" width="120" height="36" class="h-9 w-auto mr-2" onerror="this.src='https://placehold.co/150x50/333/FFF?text=WOW3D'">
                 </div>
                 <p class="text-sm leading-relaxed mb-4 text-gray-400">
                     4차 산업혁명의 핵심 기술인 3D프린팅 전문 교육기관입니다.<br>
@@ -38,7 +38,7 @@ export const footerHtml = () => `
                     </li>
                     <li class="flex items-start">
                         <i class="fas fa-phone mt-1 mr-2 text-primary-500"></i>
-                        <span>전주: 02-3144-3137</span>
+                        <span>전주: 02-3144-3137 (대표 상담전화)</span>
                     </li>
                 </ul>
             </div>
@@ -61,7 +61,6 @@ export const footerHtml = () => `
                 <a href="/locations" class="hover:text-white transition">오시는길</a>
                 <a href="/terms" class="hover:text-white transition">이용약관</a>
                 <a href="/privacy" class="hover:text-white transition">개인정보처리방침</a>
-                <a href="/admin" class="hover:text-white transition">관리자 로그인</a>
             </div>
         </div>
     </div>

@@ -1,7 +1,67 @@
 import { footerHtml } from './footer';
 import { navigationHtml } from './components/navigation';
 
-export const portfoliosListHtml = `
+export type PublicPortfolioCard = {
+    id: number;
+    title?: string | null;
+    thumbnail_url?: string | null;
+    student_name?: string | null;
+    description?: string | null;
+    category?: string | null;
+    course_title?: string | null;
+    is_featured?: number | boolean | null;
+};
+
+function escPortfolio(v: unknown): string {
+    return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderPortfolioSsrCards(rows: PublicPortfolioCard[]): string {
+    if (!rows.length) {
+        return `<div class="col-span-full py-20 text-center">
+            <i class="fas fa-spinner fa-spin text-4xl text-primary-300 mb-4"></i>
+            <p class="text-gray-400 font-bold">포트폴리오를 불러오는 중입니다...</p>
+        </div>`;
+    }
+    return rows.map((p) => {
+        const title = escPortfolio(p.title || `수강생 작품 #${p.id}`);
+        const author = escPortfolio(p.student_name || '수강생');
+        const category = escPortfolio(p.category || '3d_modeling');
+        const courseTitle = escPortfolio(p.course_title || '3D프린팅·3D모델링 과정');
+        const excerpt = escPortfolio(String(p.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90));
+        const thumb = (p.thumbnail_url || '').trim();
+        const imgHtml = thumb
+            ? `<img src="${escPortfolio(thumb)}" alt="${title}" width="400" height="288" loading="lazy" decoding="async" class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105">`
+            : `<div class="w-full h-full flex items-center justify-center bg-slate-100 text-slate-400"><i class="fas fa-cube text-4xl" aria-hidden="true"></i></div>`;
+        return `<article class="group bg-white rounded-[2rem] shadow-sm hover:shadow-2xl border border-gray-100 overflow-hidden transition-all duration-500 flex flex-col h-full">
+            <a href="/portfolios/${p.id}" class="block relative overflow-hidden h-72 bg-slate-100">
+                ${imgHtml}
+                <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex flex-col justify-end p-6">
+                    <span class="text-white/90 text-[10px] font-black uppercase tracking-widest mb-1">${category}</span>
+                    <h2 class="text-white text-lg font-black leading-snug line-clamp-2">${title}</h2>
+                </div>
+            </a>
+            <div class="p-5 flex-1 flex flex-col justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-primary-700 truncate">${courseTitle}</p>
+                    ${excerpt ? `<p class="mt-1.5 text-xs text-slate-600 line-clamp-2 leading-relaxed">${excerpt}</p>` : ''}
+                </div>
+                <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                    <span class="font-bold text-slate-700">${author}</span>
+                    <a href="/portfolios/${p.id}" class="font-bold text-primary-700 hover:underline">작품 상세 &rarr;</a>
+                </div>
+            </div>
+        </article>`;
+    }).join('');
+}
+
+export function portfoliosListHtml(ssrItems: PublicPortfolioCard[] = []): string {
+    const ssrAttr = ssrItems.length ? ' data-ssr="1"' : '';
+    return `
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -76,11 +136,8 @@ export const portfoliosListHtml = `
 
     <!-- 메인 컨텐츠 -->
     <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-16">
-        <div id="portfolioGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-10">
-            <div class="col-span-full py-20 text-center">
-                <i class="fas fa-spinner fa-spin text-4xl text-primary-300 mb-4"></i>
-                <p class="text-gray-400 font-bold">포트폴리오를 불러오는 중입니다...</p>
-            </div>
+        <div id="portfolioGrid"${ssrAttr} class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-10">
+            ${renderPortfolioSsrCards(ssrItems)}
         </div>
     </main>
 
@@ -214,21 +271,22 @@ export const portfoliosListHtml = `
                     }
                 }
                 
+                var safeTitle = String(p.title || '수강생 작품').replace(/</g, '&lt;').replace(/"/g, '&quot;');
                 var mediaHtml = '';
                 if (displayImg) {
-                    mediaHtml = '<img src="' + displayImg + '" class="w-full h-full object-cover transition-transform duration-[1.5s] group-hover:scale-110">';
+                    mediaHtml = '<img src="' + displayImg + '" alt="' + safeTitle + '" width="400" height="288" loading="lazy" decoding="async" class="w-full h-full object-cover transition-transform duration-[1.5s] group-hover:scale-110">';
                 } else if (hasVideo) {
                     mediaHtml = '<div class="w-full h-full flex flex-col items-center justify-center bg-slate-800 text-slate-300 transition duration-500"><i class="fas fa-video text-4xl mb-3"></i><span class="text-[10px] font-black tracking-widest uppercase opacity-70">Video</span></div>';
                 } else {
-                    mediaHtml = '<img src="https://images.unsplash.com/photo-1587586062323-836091e6006e?auto=format&fit=crop&q=80&w=800" class="w-full h-full object-cover transition-transform duration-[1.5s] group-hover:scale-110">';
+                    mediaHtml = '<img src="https://images.unsplash.com/photo-1587586062323-836091e6006e?auto=format&fit=crop&q=80&w=800" alt="' + safeTitle + '" width="400" height="288" loading="lazy" decoding="async" class="w-full h-full object-cover transition-transform duration-[1.5s] group-hover:scale-110">';
                 }
 
-                return '<div class="group bg-white rounded-[2rem] shadow-sm hover:shadow-2xl border border-gray-100 overflow-hidden transition-all duration-700 cursor-pointer flex flex-col h-full" onclick="openModal(\\'' + p.id + '\\')">' +
-                    '<div class="relative overflow-hidden h-72">' +
+                return '<article class="group bg-white rounded-[2rem] shadow-sm hover:shadow-2xl border border-gray-100 overflow-hidden transition-all duration-700 flex flex-col h-full">' +
+                    '<div class="relative overflow-hidden h-72 cursor-pointer" onclick="openModal(\\'' + p.id + '\\')">' +
                         mediaHtml +
                         '<div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 flex flex-col justify-end p-8">' +
                             '<span class="text-white text-xs font-black uppercase tracking-widest mb-2 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-500 delay-75">' + p.category + '</span>' +
-                            '<h4 class="text-white text-xl font-black mb-4 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-500 delay-100">' + p.title + '</h4>' +
+                            '<h4 class="text-white text-xl font-black mb-4 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-500 delay-100">' + safeTitle + '</h4>' +
                             '<div class="flex items-center gap-2 transform translate-y-4 group-hover:translate-y-0 transition-transform duration-500 delay-150">' +
                                 '<span class="w-8 h-8 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center text-white text-[10px] font-bold">' + (p.student_name || 'U')[0] + '</span>' +
                                 '<span class="text-white/80 text-xs font-bold">' + p.student_name + '</span>' +
@@ -237,7 +295,11 @@ export const portfoliosListHtml = `
                         (hasVideo ? '<div class="absolute top-6 right-6 w-10 h-10 rounded-full bg-black/60 backdrop-blur-sm flex items-center justify-center text-white/90 shadow-lg z-10 opacity-0 group-hover:opacity-100 transition duration-300"><i class="fas fa-play ml-1"></i></div>' : '') +
                         (p.is_featured ? '<div class="absolute top-6 left-6 px-3 py-1 bg-yellow-400 text-white text-[10px] font-black rounded-full shadow-lg flex items-center gap-1.5 z-10"><i class="fas fa-star text-[8px]"></i> RECOMMENDED</div>' : '') +
                     '</div>' +
-                '</div>';
+                    '<div class="px-5 py-3 flex items-center justify-between text-xs border-t border-gray-100">' +
+                        '<span class="font-bold text-slate-700 truncate mr-2">' + safeTitle + '</span>' +
+                        '<a href="/portfolios/' + p.id + '" class="font-bold text-primary-700 hover:underline shrink-0">상세보기</a>' +
+                    '</div>' +
+                '</article>';
             }).join('');
         }
 
@@ -359,3 +421,4 @@ export const portfoliosListHtml = `
     </body>
     </html>
         `;
+}
