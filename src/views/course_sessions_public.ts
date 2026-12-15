@@ -499,6 +499,14 @@ export function courseSessionDetailHtml(
         <div class="max-w-6xl mx-auto px-4 py-12" id="ssrCourseDetail">
             ${publicBreadcrumbNavHtml(source === 'general' ? `/courses/${id}` : `/course-sessions/${id}`)}
             <p class="text-xs font-black uppercase tracking-wider text-primary-600 mb-3">${source === 'general' ? '일반 교육과정' : '국비지원·내일배움카드 과정'}</p>
+            ${(ssr?.status === 'completed' || ssr?.status === 'closed') ? `
+            <div class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="text-sm text-amber-900">
+                    <strong class="font-black"><i class="fas fa-info-circle mr-1.5" aria-hidden="true"></i>이 회차는 교육이 종료되었습니다.</strong>
+                    <span class="ml-1">현재 모집 중인 최신 회차 일정을 확인하거나 상담을 신청해 주세요.</span>
+                </div>
+                <a href="/course-sessions" class="inline-flex items-center rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2 text-xs font-black text-white transition">모집 중 과정 보기</a>
+            </div>` : ''}
             <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 mb-4">${ssrTitle}</h1>
             <p class="text-slate-600 leading-relaxed max-w-3xl mb-6">${ssrSummary}</p>
             <div class="flex flex-wrap gap-2.5 text-sm mb-8">

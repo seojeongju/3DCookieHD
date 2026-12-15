@@ -270,20 +270,38 @@ const PAGES: Record<string, GuidePage> = {
                         ],
                     },
                 ],
-                outro: '140시간 이상 과정에서 출석률 80% 이상 등 요건을 채우면 <strong class="text-slate-800">훈련장려금</strong>을 받을 수 있습니다(실업급여 수급 중 제외). 지급액은 고용24 공지를 확인하세요.',
+                outro: `<div class="mt-4 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                    <table class="w-full text-left text-xs sm:text-sm border-collapse">
+                        <thead class="bg-slate-50 text-slate-700 border-b border-slate-200">
+                            <tr>
+                                <th class="px-4 py-2.5 font-black">유형 예시 (훈련비 100만 원 과정 기준)</th>
+                                <th class="px-4 py-2.5 font-black">자부담 비율</th>
+                                <th class="px-4 py-2.5 font-black">예상 본인부담</th>
+                                <th class="px-4 py-2.5 font-black">예상 국비지원</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-slate-700">
+                            <tr><td class="px-4 py-2.5 font-semibold">일반 훈련 (기본)</td><td class="px-4 py-2.5">45~55%</td><td class="px-4 py-2.5">45~55만 원</td><td class="px-4 py-2.5">45~55만 원</td></tr>
+                            <tr><td class="px-4 py-2.5 font-semibold">일반 훈련 (취업률 우수·근로장려금 등 감면)</td><td class="px-4 py-2.5">15~35%</td><td class="px-4 py-2.5">15~35만 원</td><td class="px-4 py-2.5">65~85만 원</td></tr>
+                            <tr><td class="px-4 py-2.5 font-semibold">국민취업지원제도 I유형·취약계층 감면</td><td class="px-4 py-2.5">0~15%</td><td class="px-4 py-2.5">0~15만 원</td><td class="px-4 py-2.5">85~100만 원</td></tr>
+                            <tr><td class="px-4 py-2.5 font-semibold">특화 훈련 (국가기간·전략산업직종 등)</td><td class="px-4 py-2.5">0~10%</td><td class="px-4 py-2.5">0~10만 원</td><td class="px-4 py-2.5">90~100만 원</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="mt-3">위 표는 이해를 돕기 위한 예시(2026년 고용노동부 기준, 고용24 공지 우선)이며, 140시간 이상 과정에서 출석률 80% 이상 등 요건을 채우면 <strong class="text-slate-800">훈련장려금</strong>을 받을 수 있습니다(실업급여 수급 중 제외).</p>`,
             },
             {
                 id: 'courses',
                 h2: '와우쓰리디에서 수강할 수 있는 국비 과정은?',
-                body: '대표 과정은 <strong class="text-slate-800">Fusion 3D모델링, 3D프린터운용기능사, 스마트 제품개발, 3D프린팅 교강사</strong>입니다. 세부 일정·모집 여부는 <a href="/course-sessions" class="font-bold text-indigo-600 hover:underline">교육과정 목록</a>에서 확인하세요.',
+                body: '대표 과정은 <strong class="text-slate-800">Fusion 360(퓨전360) 3D모델링, 3D프린터운용기능사, 스마트 제품개발, 3D프린팅 전문교강사</strong>입니다. 세부 일정·모집 여부는 <a href="/course-sessions" class="font-bold text-indigo-600 hover:underline">교육과정 목록</a>에서 확인하세요.',
                 figure: {
                     kind: 'iconGrid',
                     caption: '대표 국비 과정',
                     items: [
-                        { icon: 'fa-cube', tone: 'indigo', title: 'Fusion 3D모델링', desc: 'CAD 모델링·어셈블리 실무', href: '/course-sessions', linkLabel: '과정 보기' },
+                        { icon: 'fa-cube', tone: 'indigo', title: 'Fusion 360(퓨전360) 3D모델링', desc: 'CAD 모델링·어셈블리·출력 실무', href: '/course-sessions', linkLabel: '과정 보기' },
                         { icon: 'fa-certificate', tone: 'amber', title: '3D프린터운용기능사', desc: '국가자격 실기 대비 (모델링·출력·후가공)', href: '/guides/craftsman-license', linkLabel: '기능사 가이드' },
                         { icon: 'fa-microchip', tone: 'sky', title: '스마트 제품개발', desc: '3D프린팅·아두이노·설계 융합', href: '/course-sessions', linkLabel: '과정 보기' },
-                        { icon: 'fa-chalkboard-teacher', tone: 'emerald', title: '3D프린팅 교강사', desc: '교육·실습 지도 역량', href: '/course-sessions', linkLabel: '과정 보기' },
+                        { icon: 'fa-chalkboard-teacher', tone: 'emerald', title: '3D프린팅 전문교강사', desc: '교육·실습 지도 역량 양성', href: '/course-sessions', linkLabel: '과정 보기' },
                     ],
                 },
             },
@@ -488,6 +506,25 @@ const PAGES: Record<string, GuidePage> = {
                         { icon: 'fa-route', tone: 'rose', title: '과정평가형 (두 종목 모두)', desc: '지정 교육·훈련과정 이수 후 평가로 취득', href: 'https://c.q-net.or.kr', linkLabel: '과정평가형 안내' },
                     ],
                 },
+                outro: `<div class="mt-5 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                    <table class="w-full text-left text-xs sm:text-sm border-collapse">
+                        <thead class="bg-slate-50 text-slate-800 border-b border-slate-200">
+                            <tr>
+                                <th class="px-4 py-2.5 font-black">비교 항목</th>
+                                <th class="px-4 py-2.5 font-black text-indigo-700">3D프린터운용기능사</th>
+                                <th class="px-4 py-2.5 font-black text-violet-700">3D프린터개발산업기사</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-slate-700">
+                            <tr><td class="px-4 py-2.5 font-bold">자격 등급 / 시행</td><td class="px-4 py-2.5">기능사 · 한국산업인력공단(큐넷)</td><td class="px-4 py-2.5">산업기사 · 한국산업인력공단(큐넷)</td></tr>
+                            <tr><td class="px-4 py-2.5 font-bold">응시 자격</td><td class="px-4 py-2.5">제한 없음 (누구나 응시 가능)</td><td class="px-4 py-2.5">기능사+실무 1년, 관련학과 졸업(예정), 실무 2년 등</td></tr>
+                            <tr><td class="px-4 py-2.5 font-bold">필기 시험</td><td class="px-4 py-2.5">객관식 60문항 · 60분 (60점 이상)</td><td class="px-4 py-2.5">4과목 80문항 · 2시간 (과목 40점·평균 60점 이상)</td></tr>
+                            <tr><td class="px-4 py-2.5 font-bold">실기 시험</td><td class="px-4 py-2.5">작업형 약 4시간 (3D모델링·슬라이싱·출력·후가공)</td><td class="px-4 py-2.5">필답형 1시간(45점) + 작업형 약 4시간(55점, 아두이노 제어)</td></tr>
+                            <tr><td class="px-4 py-2.5 font-bold">추천 대상</td><td class="px-4 py-2.5">입문자, 제품설계·시제품 출력·교강사 희망자</td><td class="px-4 py-2.5">장비 개발·회로·제어·유지보수 전공자 및 실무자</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="mt-2 text-xs text-slate-500">출처: <a href="https://www.q-net.or.kr" target="_blank" rel="noopener noreferrer" class="font-bold text-indigo-700 underline">한국산업인력공단 큐넷(Q-Net)</a> 공식 출제기준 요약 (최종 확인 2026.12.15)</p>`,
             },
             {
                 id: 'which-one',

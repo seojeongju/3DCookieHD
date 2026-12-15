@@ -5,10 +5,51 @@ import { navigationHtml } from './components/navigation';
 import { publicBreadcrumbNavHtml } from '../utils/seo';
 
 /** 옵션: kakaoMapAppKey 있으면 지도 표시 (Cloudflare Pages에서는 Secrets에 KAKAO_MAP_APPKEY 설정) */
-export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 'hongdae' | 'gumi' | 'jeonju'; hub?: boolean }) {
+export type CampusSessionLink = {
+    id: number;
+    name: string;
+    startDate?: string | null;
+    endDate?: string | null;
+    status?: string | null;
+};
+
+function escLoc(v: unknown): string {
+    return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderCampusSessionsBox(campusLabel: string, sessions: CampusSessionLink[] = []): string {
+    const itemsHtml = sessions.length
+        ? `<div class="grid sm:grid-cols-2 gap-3 mt-4">${sessions.slice(0, 6).map((s) => {
+            const dates = [String(s.startDate || '').slice(0, 10), String(s.endDate || '').slice(0, 10)].filter(Boolean).join(' ~ ');
+            return `<a href="/course-sessions/${s.id}" class="block rounded-xl border border-slate-200 bg-slate-50/70 hover:border-primary-400 hover:bg-white p-4 transition">
+                <div class="text-sm font-black text-slate-900 line-clamp-1">${escLoc(s.name)}</div>
+                <div class="mt-1 text-xs text-slate-500">${dates ? `교육기간 ${escLoc(dates)}` : '모집 일정 상담 안내'}</div>
+            </a>`;
+        }).join('')}</div>`
+        : `<p class="mt-3 text-sm text-slate-600">현재 ${escLoc(campusLabel)} 개설 일정은 수시 업데이트됩니다. <a href="/course-sessions" class="font-bold text-primary-700 underline">전체 모집 과정</a> 또는 전화(02-3144-3137)로 최신 개강 일정을 확인하세요.</p>`;
+    return `<section class="mt-8 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm" aria-label="${escLoc(campusLabel)} 개설 과정">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xl font-black text-slate-900">${escLoc(campusLabel)} 모집·진행 중인 교육과정</h2>
+            <a href="/course-sessions" class="text-sm font-bold text-primary-700 hover:underline">전체 과정 보기 &rarr;</a>
+        </div>
+        ${itemsHtml}
+    </section>`;
+}
+
+export function locationsHtml(options?: {
+    kakaoMapAppKey?: string;
+    initialTab?: 'hongdae' | 'gumi' | 'jeonju';
+    hub?: boolean;
+    campusSessions?: CampusSessionLink[];
+}) {
     const appKey = (options && options.kakaoMapAppKey) ? options.kakaoMapAppKey : '';
     const isHub = options?.hub === true || !options?.initialTab;
     const initialTab = options?.initialTab || 'hongdae';
+    const campusSessions = options?.campusSessions || [];
     const breadcrumbPath = isHub ? '/locations' : `/locations/${initialTab}`;
     const campusCopy = {
         hongdae: {
@@ -131,7 +172,8 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
             ${faqCards}
         </section>
         
-        <!-- 탭 메뉴 -->
+        <!-- 탭 메뉴 (허브 페이지에서만 3개 탭 전환, 개별 센터 페이지에서는 다른 센터 바로가기 링크 제공) -->
+        ${isHub ? `
         <div class="flex justify-center mb-12">
             <div class="inline-flex rounded-md shadow-sm" role="group">
                 <button type="button" onclick="switchTab('hongdae')" id="tab-hongdae" class="tab-btn ${initialTab === 'hongdae' ? 'active' : ''} px-6 py-3 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg hover:bg-gray-100 hover:text-primary-700 focus:z-10 focus:ring-2 focus:ring-primary-700 focus:text-primary-700">
@@ -144,10 +186,11 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                     전북 전주센터
                 </button>
             </div>
-        </div>
+        </div>` : ''}
 
         <!-- 홍대센터 컨텐츠 -->
-        <div id="content-hongdae" class="center-content ${initialTab === 'hongdae' ? '' : 'hidden'}">
+        ${isHub || initialTab === 'hongdae' ? `
+        <div id="content-hongdae" class="center-content ${isHub && initialTab !== 'hongdae' ? 'hidden' : ''}">
             <div class="bg-white rounded-lg shadow-lg overflow-hidden">
                 <!-- 지도 영역 (카카오맵 또는 기본 임베드 지도) -->
                 <div class="relative w-full h-96 bg-slate-100" style="min-height: 24rem;">
@@ -228,10 +271,12 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                     </div>
                 </div>
             </div>
-        </div>
+            ${!isHub ? renderCampusSessionsBox('홍대센터', campusSessions) : ''}
+        </div>` : ''}
 
         <!-- 구미센터 컨텐츠 -->
-        <div id="content-gumi" class="center-content ${initialTab === 'gumi' ? '' : 'hidden'}">
+        ${isHub || initialTab === 'gumi' ? `
+        <div id="content-gumi" class="center-content ${isHub && initialTab !== 'gumi' ? 'hidden' : ''}">
             <div class="bg-white rounded-lg shadow-lg overflow-hidden">
                 <div class="relative w-full h-96 bg-slate-100" style="min-height: 24rem;">
                     <div id="map-gumi" class="absolute inset-0 w-full h-full" style="z-index: 0;"></div>
@@ -297,10 +342,12 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                     </div>
                 </div>
             </div>
-        </div>
+            ${!isHub ? renderCampusSessionsBox('구미센터', campusSessions) : ''}
+        </div>` : ''}
 
         <!-- 전주센터 컨텐츠 -->
-        <div id="content-jeonju" class="center-content ${initialTab === 'jeonju' ? '' : 'hidden'}">
+        ${isHub || initialTab === 'jeonju' ? `
+        <div id="content-jeonju" class="center-content ${isHub && initialTab !== 'jeonju' ? 'hidden' : ''}">
             <div class="bg-white rounded-lg shadow-lg overflow-hidden">
                 <div class="relative w-full h-96 bg-slate-100" style="min-height: 24rem;">
                     <div id="map-jeonju" class="absolute inset-0 w-full h-full" style="z-index: 0;"></div>
@@ -366,7 +413,8 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
                     </div>
                 </div>
             </div>
-        </div>
+            ${!isHub ? renderCampusSessionsBox('전주센터', campusSessions) : ''}
+        </div>` : ''}
 
     </div>
 
@@ -412,15 +460,17 @@ export function locationsHtml(options?: { kakaoMapAppKey?: string; initialTab?: 
         });
 
         function switchTab(center) {
+            const targetContent = document.getElementById('content-' + center);
+            if (!targetContent) return;
             document.querySelectorAll('.tab-btn').forEach(btn => {
                 btn.classList.remove('active');
                 btn.classList.remove('bg-primary-600', 'text-white');
                 btn.classList.add('bg-white', 'text-gray-900');
             });
             const activeBtn = document.getElementById('tab-' + center);
-            activeBtn.classList.add('active');
+            if (activeBtn) activeBtn.classList.add('active');
             document.querySelectorAll('.center-content').forEach(content => content.classList.add('hidden'));
-            document.getElementById('content-' + center).classList.remove('hidden');
+            targetContent.classList.remove('hidden');
             if (window.kakao && window.kakao.maps && !locationMaps[center]) initMap(center);
             if (locationMaps[center] && locationMaps[center].map) locationMaps[center].map.relayout();
         }

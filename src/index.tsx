@@ -255,6 +255,18 @@ app.use('*', async (c, next) => {
     const postMatch = requestUrl.pathname.match(/^\/posts\/(\d+)$/);
     if (c.env.DB && sessionMatch) {
         seoOptions = (await seoOptionsForSession(c.env.DB, Number(sessionMatch[1]), 'session')) || seoOptions;
+        try {
+            const stRow = await c.env.DB.prepare(
+                'SELECT status, training_end_date FROM course_sessions WHERE id = ?'
+            ).bind(Number(sessionMatch[1])).first<{ status?: string | null; training_end_date?: string | null }>();
+            const todayKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+            const endStr = String(stRow?.training_end_date || '').slice(0, 10);
+            const st = String(stRow?.status || '').toLowerCase();
+            if (st === 'completed' || st === 'closed' || (endStr && endStr < todayKst)) {
+                if (seoOptions) seoOptions = { ...seoOptions, noindex: true };
+                c.res.headers.set('X-Robots-Tag', 'noindex, follow');
+            }
+        } catch { /* ignore */ }
     } else if (c.env.DB && generalMatch) {
         seoOptions = (await seoOptionsForSession(c.env.DB, Number(generalMatch[1]), 'general')) || seoOptions;
     } else if (c.env.DB && portfolioMatch) {
@@ -1440,11 +1452,44 @@ app.get('/locations/:campus', async (c) => {
     const campus = c.req.param('campus');
     if (!['hongdae', 'gumi', 'jeonju'].includes(campus)) return c.redirect('/locations');
     let appKey = (c.env.KAKAO_MAP_APPKEY && typeof c.env.KAKAO_MAP_APPKEY === 'string') ? c.env.KAKAO_MAP_APPKEY.trim() : '';
-    if (!appKey) {
+    if (!appKey && c.env.DB) {
         const row = await c.env.DB.prepare('SELECT value FROM site_settings WHERE key = ?').bind('kakao_map_appkey').first<{ value: string }>();
         if (row?.value) appKey = String(row.value).trim();
     }
-    return c.html(locationsHtml({ kakaoMapAppKey: appKey, initialTab: campus as 'hongdae' | 'gumi' | 'jeonju', hub: false }));
+    let campusSessions: Array<{ id: number; name: string; startDate?: string | null; endDate?: string | null; status?: string | null }> = [];
+    if (c.env.DB) {
+        try {
+            const todayKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+            const res = await c.env.DB.prepare(`
+                SELECT s.id, a.name as course_name, s.session_number, s.session_name,
+                       s.training_start_date, s.training_end_date, s.location, s.status
+                FROM course_sessions s
+                INNER JOIN approved_courses a ON a.id = s.approved_course_id
+                WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
+                  AND LOWER(TRIM(COALESCE(s.status, ''))) NOT IN ('closed', 'completed')
+                  AND (s.training_end_date IS NULL OR TRIM(s.training_end_date) = '' OR substr(s.training_end_date, 1, 10) >= ?)
+                ORDER BY s.training_start_date ASC, s.id DESC
+                LIMIT 30
+            `).bind(todayKst).all<any>();
+            const allRows = res.results || [];
+            const filtered = allRows.filter((r: any) => {
+                const loc = String(r.location || '');
+                if (campus === 'gumi') return /구미/.test(loc);
+                if (campus === 'jeonju') return /전주|전북/.test(loc);
+                return !/구미|전주|전북/.test(loc);
+            });
+            campusSessions = filtered.slice(0, 6).map((r: any) => ({
+                id: Number(r.id),
+                name: [r.course_name, r.session_number ? `${r.session_number}회차` : '', r.session_name].filter(Boolean).join(' '),
+                startDate: r.training_start_date,
+                endDate: r.training_end_date,
+                status: r.status,
+            }));
+        } catch (e) {
+            console.error('locations campus sessions query failed:', e);
+        }
+    }
+    return c.html(locationsHtml({ kakaoMapAppKey: appKey, initialTab: campus as 'hongdae' | 'gumi' | 'jeonju', hub: false, campusSessions }));
 });
 app.get('/guides', (c) => c.redirect('/guides/3d-printing', 301));
 app.get('/guides/3d-printing', (c) => c.html(learn3dPrintingHtml('') as string));
@@ -2611,7 +2656,7 @@ app.get('/greeting', (c) => {
                                                                                                                     </div>
                                                                                                                     <h3 class="text-xl font-bold text-gray-800 mb-3">교육 목표</h3>
                                                                                                                     <p class="text-gray-600 leading-relaxed">
-                                                                                                                        실무 중심의 3D프린팅 전문가 양성과 국가자격증 합격률 최고 달성
+                                                                                                                        실무 중심의 3D프린팅 전문가 양성 및 국가기술자격 실기 대비 훈련 운영
                                                                                                                     </p>
                                                                                                                 </div>
 
@@ -2621,7 +2666,7 @@ app.get('/greeting', (c) => {
                                                                                                                     </div>
                                                                                                                     <h3 class="text-xl font-bold text-gray-800 mb-3">핵심 가치</h3>
                                                                                                                     <p class="text-gray-600 leading-relaxed">
-                                                                                                                        혁신적인 교육 방법과 학생 중심의 맞춤형 지도로 최고의 교육 품질 제공
+                                                                                                                        수강생 수준별 맞춤 피드백과 1인 1장비 실습 중심의 체계적인 훈련 품질 유지
                                                                                                                     </p>
                                                                                                                 </div>
 
@@ -2631,7 +2676,7 @@ app.get('/greeting', (c) => {
                                                                                                                     </div>
                                                                                                                     <h3 class="text-xl font-bold text-gray-800 mb-3">미래 비전</h3>
                                                                                                                     <p class="text-gray-600 leading-relaxed">
-                                                                                                                        대한민국 최고의 3D프린팅 교육기관으로 성장하여 산업 발전에 기여
+                                                                                                                        홍대·구미·전주 3개 교육센터를 통해 지역 산업과 연계한 3D프린팅 전문 인재 양성
                                                                                                                     </p>
                                                                                                                 </div>
                                                                                                             </div>
@@ -2654,7 +2699,7 @@ app.get('/greeting', (c) => {
                                                                                                                         <div class="flex-shrink-0 w-32 font-bold text-primary-600 text-lg">2023.09</div>
                                                                                                                         <div class="flex-1 border-l-4 border-primary-200 pl-6 pb-6">
                                                                                                                             <div class="font-semibold text-gray-800 mb-2">구미센터 개설</div>
-                                                                                                                            <p class="text-gray-600">경북 지역 첨단 의료기술 교육센터 설립</p>
+                                                                                                                            <p class="text-gray-600">경북 구미 지역 3D프린팅·모델링 실무 교육센터 설립</p>
                                                                                                                         </div>
                                                                                                                     </div>
                                                                                                                     <div class="flex items-start">
