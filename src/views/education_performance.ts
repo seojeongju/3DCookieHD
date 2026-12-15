@@ -1,7 +1,50 @@
 import { footerHtml } from './footer';
 import { navigationHtml } from './components/navigation';
 
-export function educationPerformanceHtml() {
+export type SsrPerformanceRow = {
+  id: number;
+  performed_at: string;
+  title: string;
+  category?: string | null;
+};
+
+function escPerf(v: unknown): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderSsrPerformanceSummary(rows: SsrPerformanceRow[]): string {
+  if (!rows.length) return '';
+  return `<section id="ssrPerformanceFallback" class="mb-10 bg-white rounded-[2rem] border border-slate-200/60 shadow-sm overflow-hidden" aria-label="주요 교육실적 목록">
+      <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-base font-black text-slate-900">주요 교육실적 (총 ${rows.length}건)</h2>
+        <span class="text-xs font-bold text-slate-400">국비지원 · 기업 · 대학 · 진로체험</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm border-collapse">
+          <thead class="bg-slate-50 text-xs text-slate-500 border-b border-slate-100">
+            <tr>
+              <th class="px-6 py-3 font-bold w-28">시기</th>
+              <th class="px-4 py-3 font-bold">프로그램 / 교육 실적</th>
+              <th class="px-6 py-3 font-bold w-28">분류</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 text-slate-700">
+            ${rows.slice(0, 40).map((r) => `<tr>
+              <td class="px-6 py-3 text-xs font-bold text-primary-700 whitespace-nowrap">${escPerf(r.performed_at || '-')}</td>
+              <td class="px-4 py-3 font-semibold text-slate-800">${escPerf(r.title)}</td>
+              <td class="px-6 py-3 text-xs text-slate-500 whitespace-nowrap">${escPerf(r.category || '교육실적')}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>`;
+}
+
+export function educationPerformanceHtml(ssrRows: SsrPerformanceRow[] = []) {
   return `
 <!DOCTYPE html>
 <html lang="ko">
@@ -83,7 +126,8 @@ export function educationPerformanceHtml() {
     </div>
 
     <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16 dot-grid-bg min-h-[50vh]">
-        <div id="loading" class="text-center py-20">
+        ${renderSsrPerformanceSummary(ssrRows)}
+        <div id="loading" class="text-center py-20 ${ssrRows.length ? 'hidden' : ''}">
             <div class="inline-flex flex-col items-center gap-4">
                 <div class="w-14 h-14 rounded-2xl bg-white border border-slate-200/60 shadow-sm flex items-center justify-center">
                     <i class="fas fa-spinner fa-spin text-2xl text-primary-500"></i>
@@ -166,13 +210,17 @@ export function educationPerformanceHtml() {
                 });
                 var years = Object.keys(byYear).map(Number).sort(function(a,b) { return b - a; });
                 if (years.length === 0) {
-                    document.getElementById('content').classList.remove('hidden');
+                    var ssrFb = document.getElementById('ssrPerformanceFallback');
+                if (ssrFb) ssrFb.classList.add('hidden');
+                document.getElementById('content').classList.remove('hidden');
                     document.getElementById('performanceList').innerHTML = '';
                     document.getElementById('emptyYear').classList.remove('hidden');
                     document.getElementById('statTotal').textContent = '0';
                     document.getElementById('statRange').textContent = '-';
                     return;
                 }
+                var ssrFb = document.getElementById('ssrPerformanceFallback');
+                if (ssrFb) ssrFb.classList.add('hidden');
                 document.getElementById('content').classList.remove('hidden');
                 document.getElementById('emptyYear').classList.add('hidden');
                 document.getElementById('statTotal').textContent = all.length;

@@ -1,0 +1,20 @@
+/static/*.webp
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+/static/*.jpg
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+/static/*.png
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+/static/*.svg
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+/static/og/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
+
+/static/*.css
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/static/*.js
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

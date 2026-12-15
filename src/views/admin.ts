@@ -422,8 +422,11 @@ export const adminDashboardHtml = `
     </div>
 
     <script>
-        window.logout = function() {
+        window.logout = async function() {
             if (confirm('로그아웃 하시겠습니까?')) {
+                try {
+                    await fetch('/api/auth/logout', { method: 'POST' });
+                } catch (_) {}
                 localStorage.removeItem('token');
                 localStorage.removeItem('user');
                 location.href = '/login';

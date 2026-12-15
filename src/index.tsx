@@ -1289,12 +1289,27 @@ app.get('/portfolios/:id', async (c) => {
         plainDescription,
     }));
 });
-app.get('/posts', (c) => {
+app.get('/posts', async (c) => {
     // Q&A는 상담 채널로 일원화했으므로 기존 링크는 FAQ로 넘긴다
     if ((c.req.query('category') || '').toLowerCase() === 'qna') {
         return c.redirect('/faq', 301);
     }
-    return c.html(postsListHtml);
+    let rows: Array<{ id: number; title?: string | null; content?: string | null; category?: string | null; created_at?: string | null }> = [];
+    if (c.env.DB) {
+        try {
+            const res = await c.env.DB.prepare(`
+                SELECT id, title, content, category, created_at
+                FROM posts
+                WHERE status = 'published' AND category IN ('notice', 'news', 'event')
+                ORDER BY id DESC
+                LIMIT 50
+            `).all<any>();
+            rows = res.results || [];
+        } catch (e) {
+            console.error('posts SSR list failed:', e);
+        }
+    }
+    return c.html(postsListHtml(rows));
 });
 app.get('/posts/:id', async (c) => {
     const id = Number(c.req.param('id'));
@@ -1509,7 +1524,36 @@ app.get('/guides/:slug', (c) => {
     if (!html) return c.redirect('/course-sessions');
     return c.html(html);
 });
-app.get('/education-performance', (c) => c.html(educationPerformanceHtml()));
+app.get('/education-performance', async (c) => {
+    let rows: Array<{ id: number; performed_at: string; title: string; category?: string | null }> = [];
+    if (c.env.DB) {
+        try {
+            const res = await c.env.DB.prepare(`
+                SELECT ep.id, ep.category,
+                       COALESCE(p.title, ep.title) AS title,
+                       COALESCE(
+                         CASE WHEN ep.post_id IS NOT NULL AND p.id IS NOT NULL THEN
+                           strftime('%Y', p.created_at) || '. ' || strftime('%m', p.created_at)
+                         END,
+                         ep.performed_at
+                       ) AS performed_at
+                FROM education_performance ep
+                LEFT JOIN posts p ON ep.post_id = p.id
+                ORDER BY COALESCE(p.created_at, ep.created_at) DESC, ep.sort_order ASC, ep.id DESC
+                LIMIT 60
+            `).all<any>();
+            rows = (res.results || []).map((r: any) => ({
+                id: Number(r.id),
+                performed_at: String(r.performed_at || ''),
+                title: String(r.title || ''),
+                category: r.category != null ? String(r.category) : null,
+            }));
+        } catch (e) {
+            console.error('education-performance SSR query failed:', e);
+        }
+    }
+    return c.html(educationPerformanceHtml(rows));
+});
 app.get('/tomorrow-learning-card', (c) => c.html(tomorrowLearningCardHtml()));
 app.get('/achievements', (c) => c.html(achievementsHtml));
 app.get('/reviews', async (c) => {
@@ -1623,7 +1667,7 @@ app.get('/', (c) => {
           ${citationFactBlockHtml()}
         </div>`,
         'home',
-        '<link rel="preload" as="image" href="/static/hero1.webp" type="image/webp" fetchpriority="high"><link rel="alternate" type="text/plain" href="/llms.txt" title="LLM context"><link rel="alternate" type="text/plain" href="/ai.txt" title="AI access policy">',
+        '<link rel="preload" as="image" href="/static/hero1-m.webp" type="image/webp" media="(max-width: 767px)" fetchpriority="high"><link rel="preload" as="image" href="/static/hero1.webp" type="image/webp" media="(min-width: 768px)" fetchpriority="high"><link rel="alternate" type="text/plain" href="/llms.txt" title="LLM context"><link rel="alternate" type="text/plain" href="/ai.txt" title="AI access policy">',
     ));
 });
 

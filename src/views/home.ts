@@ -48,6 +48,14 @@ export const homeHtml = `
         opacity: 1;
         transform: scale(1);
       }
+      .hero-slide-primary {
+        background-image: url('/static/hero1.webp');
+      }
+      @media (max-width: 767px) {
+        .hero-slide-primary {
+          background-image: url('/static/hero1-m.webp');
+        }
+      }
       .hero-overlay {
         position: absolute;
         top: 0;
@@ -239,7 +247,7 @@ export const homeHtml = `
     <!-- 히어로 섹션 -->
     <section class="hero-slider relative group" aria-label="메인 비주얼">
         <!-- 슬라이드 1 -->
-        <div class="hero-slide active" style="background-image: url('/static/hero1.webp'); background-color: #2d5fa3;">
+        <div class="hero-slide hero-slide-primary active" style="background-color: #2d5fa3;">
             <div class="hero-overlay bg-gradient-to-r from-slate-950/75 via-slate-900/55 to-slate-900/20"></div>
             <div class="hero-content absolute inset-0 flex items-center">
                 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">

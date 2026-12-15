@@ -1,7 +1,49 @@
 import { footerHtml } from './footer';
 import { navigationHtml } from './components/navigation';
 
-export const postsListHtml = `
+export type PublicPostCard = {
+    id: number;
+    title?: string | null;
+    content?: string | null;
+    category?: string | null;
+    created_at?: string | null;
+};
+
+function escPost(v: unknown): string {
+    return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderSsrPostsList(rows: PublicPostCard[]): string {
+    if (!rows.length) {
+        return `<div class="text-center py-12">
+                <i class="fas fa-spinner fa-spin text-4xl text-primary-500 mb-4"></i>
+                <p class="text-gray-500">게시글을 불러오는 중입니다...</p>
+            </div>`;
+    }
+    return rows.map((p) => {
+        const title = escPost(p.title || `공지사항 #${p.id}`);
+        const date = escPost(String(p.created_at || '').slice(0, 10));
+        const excerpt = escPost(String(p.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140));
+        const catLabel = p.category === 'news' ? '소식' : p.category === 'event' ? '이벤트' : '공지사항';
+        return `<article class="bg-white rounded-xl border border-gray-200 p-5 hover:border-primary-400 transition shadow-sm">
+            <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="px-2.5 py-0.5 rounded-full bg-primary-50 text-primary-700 text-xs font-bold">${catLabel}</span>
+                <time class="text-xs text-gray-400">${date}</time>
+            </div>
+            <h2 class="text-base sm:text-lg font-bold text-gray-900">
+                <a href="/posts/${p.id}" class="hover:text-primary-700 hover:underline">${title}</a>
+            </h2>
+            ${excerpt ? `<p class="mt-1.5 text-sm text-gray-600 line-clamp-2">${excerpt}</p>` : ''}
+        </article>`;
+    }).join('');
+}
+
+export function postsListHtml(ssrPosts: PublicPostCard[] = []): string {
+    return `
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -98,11 +140,7 @@ export const postsListHtml = `
 
         <!-- 게시글 목록 -->
         <div id="postsList" class="space-y-4">
-            <!-- 로딩 중 표시 -->
-            <div class="text-center py-12">
-                <i class="fas fa-spinner fa-spin text-4xl text-primary-500 mb-4"></i>
-                <p class="text-gray-500">게시글을 불러오는 중입니다...</p>
-            </div>
+            ${renderSsrPostsList(ssrPosts)}
         </div>
         
         <!-- 페이지네이션 -->
@@ -625,3 +663,4 @@ export const postsListHtml = `
 </body>
 </html>
 `;
+}

@@ -216,6 +216,19 @@ auth.post('/login', async (c) => {
 });
 
 /**
+ * POST /api/auth/logout
+ * 로그아웃 (서버 측 HttpOnly auth_token 쿠키 만료)
+ */
+auth.post('/logout', (c) => {
+  const isHttps = (c.req.url || '').startsWith('https://');
+  c.header(
+    'Set-Cookie',
+    `auth_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${isHttps ? '; Secure' : ''}`
+  );
+  return successResponse(c, null, '로그아웃되었습니다');
+});
+
+/**
  * GET /api/auth/me
  * 현재 로그인한 사용자 정보 조회
  */
