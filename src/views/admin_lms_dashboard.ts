@@ -209,7 +209,9 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
             const rateEl = document.getElementById('todayAttendanceRate');
             const countEl = document.getElementById('todayAttendanceCount');
             try {
-                const res = await fetch('/api/hrd/attendance?courseId=' + courseId + '&date=' + todayStr, { headers });
+                const sidParam = new URLSearchParams(window.location.search).get('session_id');
+                const attUrl = '/api/hrd/attendance?courseId=' + encodeURIComponent(String(courseId)) + '&date=' + encodeURIComponent(todayStr) + (sidParam ? '&sessionId=' + encodeURIComponent(sidParam) : '');
+                const res = await fetch(attUrl, { headers });
                 const result = await res.json();
                 if (result.success) {
                     const data = result.data || [];
@@ -337,7 +339,8 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
                 labels.push(dayNames[businessDays[i].getDay()] + ' (' + businessDays[i].getDate() + '일)');
 
                 try {
-                    var res = await fetch('/api/hrd/attendance?courseId=' + courseId + '&date=' + dateStr, { headers });
+                    var sidParam = new URLSearchParams(window.location.search).get('session_id');
+                    var res = await fetch('/api/hrd/attendance?courseId=' + encodeURIComponent(String(courseId)) + '&date=' + encodeURIComponent(dateStr) + (sidParam ? '&sessionId=' + encodeURIComponent(sidParam) : ''), { headers });
                     var result = await res.json();
                     if (result.success) {
                         var data = result.data || [];

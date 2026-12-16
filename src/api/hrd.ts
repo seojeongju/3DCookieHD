@@ -1820,31 +1820,84 @@ app.get('/sessions/:id', authMiddleware, async (c) => {
 });
 
 // 출석 현황 조회 (특정 날짜, 특정 과정)
+/** HRD 출석부용 회차 ID 해석: 명시적 sessionId > lms_course_id 매칭 > course_sessions.id 매칭 */
+async function resolveHrdSessionForAttendance(
+    DB: D1Database,
+    rawId: number,
+    explicitSessionId?: string | number | null
+): Promise<number | null> {
+    const exp = explicitSessionId != null && String(explicitSessionId).trim() !== ''
+        ? parseInt(String(explicitSessionId), 10)
+        : NaN;
+    if (Number.isFinite(exp) && exp > 0) {
+        const byExp = await DB.prepare('SELECT id FROM course_sessions WHERE id = ?').bind(exp).first<{ id: number }>();
+        if (byExp) return Number(byExp.id);
+    }
+    if (!Number.isFinite(rawId) || rawId <= 0) return null;
+    // courseId로 lms_course_id(예: 39 → session 40)가 넘어온 경우를 우선 매칭해 session.id=39 충돌 방지
+    const byLms = await DB.prepare('SELECT id FROM course_sessions WHERE lms_course_id = ? ORDER BY id DESC LIMIT 1').bind(rawId).first<{ id: number }>();
+    if (byLms) return Number(byLms.id);
+    const byId = await DB.prepare('SELECT id FROM course_sessions WHERE id = ?').bind(rawId).first<{ id: number }>();
+    return byId ? Number(byId.id) : null;
+}
+
+/** 강사가 해당 HRD 회차 출석부에 접근 가능한지 확인 (시간표 + 강사명 + 연동 과정 담당강사 모두 허용) */
+async function canTeacherAccessHrdSession(DB: D1Database, userId: number, sessionId: number): Promise<boolean> {
+    const teacherRow: any = await DB.prepare('SELECT id, name FROM users WHERE id = ?').bind(userId).first();
+    const teacherName = String(teacherRow?.name || '').trim();
+    const ids = new Set<number>([userId]);
+    if (teacherName) {
+        const { results: sameUsers } = await DB.prepare('SELECT id FROM users WHERE TRIM(name) = ?').bind(teacherName).all();
+        for (const u of (sameUsers || []) as any[]) {
+            if (u.id != null) ids.add(Number(u.id));
+        }
+    }
+    const idList = Array.from(ids);
+    const placeholders = idList.map(() => '?').join(',');
+
+    // 1. 시간표 배정 강사 확인
+    const inTimetable = await DB.prepare(
+        `SELECT 1 FROM session_timetable WHERE session_id = ? AND instructor_id IN (${placeholders}) LIMIT 1`
+    ).bind(sessionId, ...idList).first();
+    if (inTimetable) return true;
+
+    // 2. 회차/승인과정 강사명 또는 연동 LMS 과정 teacher_id 확인
+    const csRow: any = await DB.prepare(`
+        SELECT cs.instructor_name, cs.lms_course_id, ac.instructor_name as approved_instructor_name, c.teacher_id
+        FROM course_sessions cs
+        LEFT JOIN approved_courses ac ON cs.approved_course_id = ac.id
+        LEFT JOIN courses c ON cs.lms_course_id = c.id
+        WHERE cs.id = ?
+    `).bind(sessionId).first();
+    if (!csRow) return false;
+    if (csRow.teacher_id != null && ids.has(Number(csRow.teacher_id))) return true;
+    if (teacherName) {
+        if (String(csRow.instructor_name || '').includes(teacherName)) return true;
+        if (String(csRow.approved_instructor_name || '').includes(teacherName)) return true;
+    }
+    return false;
+}
+
 app.get('/attendance', authMiddleware, async (c) => {
     try {
         const user = c.get('user') as JWTPayload;
         const courseId = c.req.query('courseId');
+        const sessionIdParam = c.req.query('sessionId') || c.req.query('session_id');
         const date = c.req.query('date');
 
-        if (!courseId || !date) {
+        if ((!courseId && !sessionIdParam) || !date) {
             return c.json({ success: false, error: '과정과 날짜를 선택해주세요.' }, 400);
         }
 
-        const rawId = parseInt(courseId, 10);
-        let isSession = false;
-
-        // 1. 회차(course_sessions)인지 먼저 확인
-        const session: any = await c.env.DB.prepare("SELECT id FROM course_sessions WHERE id = ?").bind(rawId).first();
-        if (session) {
-            isSession = true;
-        }
+        const rawId = courseId ? parseInt(courseId, 10) : NaN;
+        const resolvedSessionId = await resolveHrdSessionForAttendance(c.env.DB, rawId, sessionIdParam);
+        const isSession = resolvedSessionId != null;
 
         // 강사인 경우 권한 확인
         if (user.role === 'teacher') {
             if (isSession) {
-                // 회차인 경우: 시간표에 배정된 강사인지 확인
-                const isInstructor = await c.env.DB.prepare("SELECT 1 FROM session_timetable WHERE session_id = ? AND instructor_id = ? LIMIT 1").bind(rawId, user.userId).first();
-                if (!isInstructor) {
+                const allowed = await canTeacherAccessHrdSession(c.env.DB, user.userId, resolvedSessionId!);
+                if (!allowed) {
                     return forbiddenResponse(c, '이 회차에 대한 권한이 없습니다.');
                 }
             } else {
@@ -1899,7 +1952,7 @@ app.get('/attendance', authMiddleware, async (c) => {
             `;
         }
 
-        const binds = isSession ? [date, rawId, date] : [date, rawId];
+        const binds = isSession ? [date, resolvedSessionId, date] : [date, rawId];
         const { results } = await c.env.DB.prepare(query).bind(...binds).all();
 
         // 데이터 포맷팅
@@ -2129,12 +2182,21 @@ app.delete('/attendance/unprocessed', authMiddleware, async (c) => {
 // 훈련생 출결사항 출력용: 회차 정보 + 훈련일정 + 수강생 + 출결 데이터
 app.get('/attendance/print-form', authMiddleware, requireStaff, async (c) => {
     try {
-        const sessionId = c.req.query('sessionId');
-        if (!sessionId) {
+        const rawSessionId = c.req.query('sessionId') || c.req.query('session_id');
+        if (!rawSessionId) {
             return c.json({ success: false, error: 'sessionId가 필요합니다.' }, 400);
         }
 
         const DB = c.env.DB;
+        const rawNum = parseInt(rawSessionId, 10);
+        let sessionId = rawSessionId;
+        if (Number.isFinite(rawNum) && rawNum > 0) {
+            const directRow = await DB.prepare('SELECT id FROM course_sessions WHERE id = ?').bind(rawNum).first<{ id: number }>();
+            if (!directRow) {
+                const byLms = await DB.prepare('SELECT id FROM course_sessions WHERE lms_course_id = ? ORDER BY id DESC LIMIT 1').bind(rawNum).first<{ id: number }>();
+                if (byLms) sessionId = String(byLms.id);
+            }
+        }
 
         // 1. 회차 정보 (과정명, 기간, 강사, 시간, 강의실)
         const sessionRow = await DB.prepare(`
@@ -2327,6 +2389,8 @@ app.get('/attendance/monthly', authMiddleware, requireStaff, async (c) => {
         let logs: any[];
 
         if (isHrd) {
+            const explicitSid = c.req.query('sessionId') || c.req.query('session_id');
+            const targetSessionId = await resolveHrdSessionForAttendance(c.env.DB, parseInt(courseId, 10), explicitSid) ?? parseInt(courseId, 10);
             // HRD 회차: course_session_enrollments + attendance_logs (배정된 학생 포함: approved, enrolled)
             const studentsRes = await c.env.DB.prepare(`
                 SELECT u.id,
@@ -2337,7 +2401,7 @@ app.get('/attendance/monthly', authMiddleware, requireStaff, async (c) => {
                 WHERE e.session_id = ?
                   AND (e.status IN ('approved', 'enrolled') OR (e.status = 'dropped' AND e.dropped_at >= ?))
                 ORDER BY (e.status = 'dropped'), u.name ASC
-            `).bind(courseId, `${dateStr}-01`).all();
+            `).bind(targetSessionId, `${dateStr}-01`).all();
             students = studentsRes.results || [];
 
             const logsRes = await c.env.DB.prepare(`
@@ -2345,7 +2409,7 @@ app.get('/attendance/monthly', authMiddleware, requireStaff, async (c) => {
                 FROM attendance_logs al
                 WHERE al.enrollment_id IN (SELECT id FROM course_session_enrollments WHERE session_id = ?)
                 AND strftime('%Y-%m', al.date) = ? AND ${attendanceKindSql('al', 'session')}
-            `).bind(courseId, dateStr).all();
+            `).bind(targetSessionId, dateStr).all();
             logs = logsRes.results || [];
         } else {
             // legacy: enrollments + attendance_logs
@@ -2395,44 +2459,60 @@ app.get('/attendance/monthly', authMiddleware, requireStaff, async (c) => {
     }
 });
 
-// 출석 기록 저장 (일괄 처리)
+// 출석 기록 저장 (일괄 처리 — 일반 과정 및 HRD 회차 모두 지원)
 app.post('/attendance', authMiddleware, requireStaff, async (c) => {
     try {
         const user = c.get('user') as JWTPayload;
         const body = await c.req.json();
-        const { courseId, date, attendances } = body;
+        const { courseId, sessionId: bodySessionId, session_id: bodySessionIdAlt, date, attendances } = body;
 
-        if (!courseId || !date || !attendances) {
+        if ((!courseId && !bodySessionId && !bodySessionIdAlt) || !date || !attendances) {
             return c.json({ success: false, error: '필수 정보가 누락되었습니다.' }, 400);
         }
 
+        const rawId = courseId != null ? parseInt(String(courseId), 10) : NaN;
+        const resolvedSessionId = await resolveHrdSessionForAttendance(c.env.DB, rawId, bodySessionId ?? bodySessionIdAlt);
+        const isSession = resolvedSessionId != null;
+
         // 강사인 경우 권한 확인
         if (user.role === 'teacher') {
-            const course: any = await c.env.DB.prepare("SELECT teacher_id FROM courses WHERE id = ?").bind(courseId).first();
-            if (!course || course.teacher_id !== user.userId) {
-                return forbiddenResponse(c, '이 과정에 대한 권한이 없습니다.');
+            if (isSession) {
+                const allowed = await canTeacherAccessHrdSession(c.env.DB, user.userId, resolvedSessionId!);
+                if (!allowed) {
+                    return forbiddenResponse(c, '이 회차에 대한 권한이 없습니다.');
+                }
+            } else {
+                const course: any = await c.env.DB.prepare("SELECT teacher_id FROM courses WHERE id = ?").bind(rawId).first();
+                if (!course || course.teacher_id !== user.userId) {
+                    return forbiddenResponse(c, '이 과정에 대한 권한이 없습니다.');
+                }
             }
         }
 
-        // 각 학생별로 처리 (D1 배치가 제한적이므로 반복문 사용하되, 최적화 고려)
-        // enrollment_id 조회가 필요하므로 쿼리가 복잡해짐.
-        // 프론트에서 user_id(studentId)를 보내주므로, 이를 통해 enrollment_id를 찾아야 함.
-
         for (const att of attendances) {
-            // 1. Enrollment ID 조회
-            const enrollment = await c.env.DB.prepare(
-                "SELECT id FROM enrollments WHERE user_id = ? AND course_id = ?"
-            ).bind(att.studentId, courseId).first();
-
-            if (!enrollment) continue; // 수강 등록이 안된 학생은 무시
-
-            // 2. 일반 수강(enrollments) 번호로 저장
-            await upsertAttendanceLog(c.env.DB, 'course', Number(enrollment.id), date, {
-                status: att.status,
-                check_in: att.inTime ?? null,
-                check_out: att.outTime ?? null,
-                note: att.memo ?? null,
-            });
+            if (isSession) {
+                const enrollment = await c.env.DB.prepare(
+                    "SELECT id FROM course_session_enrollments WHERE user_id = ? AND session_id = ?"
+                ).bind(att.studentId, resolvedSessionId).first();
+                if (!enrollment) continue;
+                await upsertAttendanceLog(c.env.DB, 'session', Number(enrollment.id), date, {
+                    status: att.status,
+                    check_in: att.inTime ?? null,
+                    check_out: att.outTime ?? null,
+                    note: att.memo ?? null,
+                });
+            } else {
+                const enrollment = await c.env.DB.prepare(
+                    "SELECT id FROM enrollments WHERE user_id = ? AND course_id = ?"
+                ).bind(att.studentId, rawId).first();
+                if (!enrollment) continue;
+                await upsertAttendanceLog(c.env.DB, 'course', Number(enrollment.id), date, {
+                    status: att.status,
+                    check_in: att.inTime ?? null,
+                    check_out: att.outTime ?? null,
+                    note: att.memo ?? null,
+                });
+            }
         }
 
         return c.json({ success: true });

@@ -25,10 +25,11 @@ async function resolveAttendanceSessionId(DB: D1Database, idNum: number, session
   const explicit = sessionIdQ ? parseInt(sessionIdQ, 10) : NaN;
   if (Number.isFinite(explicit) && explicit > 0) return explicit;
   if (isNaN(idNum)) return null;
+  // /api/courses/:id/attendance 경로에서는 :id가 lms_course_id(예: 39 → session 40)일 수 있으므로 lms_course_id를 우선 조회
+  const byLms = await DB.prepare('SELECT id FROM course_sessions WHERE lms_course_id = ? ORDER BY id DESC LIMIT 1').bind(idNum).first<{ id: number }>();
+  if (byLms) return byLms.id;
   const inSessions = await DB.prepare('SELECT id FROM course_sessions WHERE id = ?').bind(idNum).first<{ id: number }>();
-  if (inSessions) return inSessions.id;
-  const byLms = await DB.prepare('SELECT id FROM course_sessions WHERE lms_course_id = ?').bind(idNum).first<{ id: number }>();
-  return byLms ? byLms.id : null;
+  return inSessions ? inSessions.id : null;
 }
 
 /** 강사 UI용: 유효 상태 → courses 목록 status 값 */
@@ -1158,11 +1159,11 @@ courses.get('/:id/attendance-info', async (c) => {
 
     if (!Number.isFinite(resolvedSid) || resolvedSid < 1) {
       if (!isNaN(idNum)) {
-        const byId: any = await c.env.DB.prepare('SELECT id FROM course_sessions WHERE id = ?').bind(idNum).first();
-        if (byId) resolvedSid = byId.id;
+        const byLms: any = await c.env.DB.prepare('SELECT id FROM course_sessions WHERE lms_course_id = ? ORDER BY id DESC LIMIT 1').bind(idNum).first();
+        if (byLms) resolvedSid = byLms.id;
         else {
-          const byLms: any = await c.env.DB.prepare('SELECT id FROM course_sessions WHERE lms_course_id = ?').bind(idNum).first();
-          if (byLms) resolvedSid = byLms.id;
+          const byId: any = await c.env.DB.prepare('SELECT id FROM course_sessions WHERE id = ?').bind(idNum).first();
+          if (byId) resolvedSid = byId.id;
         }
       }
     }

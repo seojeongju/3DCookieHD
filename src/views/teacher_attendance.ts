@@ -268,8 +268,9 @@ export const teacherAttendanceHtml = `
                 return;
             }
 
-            container.innerHTML = allCourses.map(course => 
-                '<div onclick="selectCourse(' + course.id + ', \\\'' + ((course.title || '').replace(/'/g, "\\\\'")) + '\\\')" ' +
+            container.innerHTML = allCourses.map(course => {
+                const sidVal = course.session_id ? String(course.session_id) : '';
+                return '<div onclick="selectCourse(' + course.id + ', \\\'' + ((course.title || '').replace(/'/g, "\\\\'")) + '\\\', \\\'' + sidVal + '\\\')" ' +
                      'class="bento-card bg-white rounded-[2rem] p-8 border border-slate-200/60 flex flex-col justify-between cursor-pointer group shadow-sm hover:border-indigo-600/30">' +
                     '<div class="flex justify-between items-start mb-6">' +
                         '<div class="w-14 h-14 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-all duration-500 shadow-sm border border-emerald-100">' +
@@ -293,12 +294,14 @@ export const teacherAttendanceHtml = `
                             '</div>' +
                         '</div>' +
                     '</div>' +
-                '</div>'
-            ).join('');
+                '</div>';
+            }).join('');
         }
 
-        async function selectCourse(courseId, courseTitle) {
+        let selectedSessionId = '';
+        async function selectCourse(courseId, courseTitle, sessionId) {
             selectedCourseId = courseId;
+            selectedSessionId = sessionId || '';
             document.getElementById('coursesSection').classList.add('hidden');
             document.getElementById('attendanceSection').classList.remove('hidden');
             document.getElementById('selectedCourseTitle').textContent = courseTitle;
@@ -307,15 +310,19 @@ export const teacherAttendanceHtml = `
 
         function backToCourses() {
             selectedCourseId = null;
+            selectedSessionId = '';
             document.getElementById('coursesSection').classList.remove('hidden');
             document.getElementById('attendanceSection').classList.add('hidden');
         }
 
         async function loadAttendance() {
+            const tbody = document.getElementById('attendanceTableBody');
             try {
                 const token = localStorage.getItem('token');
                 selectedDate = document.getElementById('attendanceDate').value;
-                const response = await fetch('/api/hrd/attendance?courseId=' + selectedCourseId + '&date=' + selectedDate, {
+                let url = '/api/hrd/attendance?courseId=' + encodeURIComponent(String(selectedCourseId)) + '&date=' + encodeURIComponent(selectedDate);
+                if (selectedSessionId) url += '&sessionId=' + encodeURIComponent(String(selectedSessionId));
+                const response = await fetch(url, {
                     headers: { 'Authorization': 'Bearer ' + token }
                 });
                 const result = await response.json();
@@ -323,8 +330,14 @@ export const teacherAttendanceHtml = `
                     attendanceData = result.data || [];
                     renderAttendance();
                     updateStatistics();
+                } else {
+                    attendanceData = [];
+                    if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="px-8 py-16 text-center text-red-500 font-bold text-sm">' + (result.error || '출석부를 불러오지 못했습니다.') + '</td></tr>';
                 }
-            } catch (error) { console.error(error); }
+            } catch (error) {
+                console.error(error);
+                if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="px-8 py-16 text-center text-red-500 font-bold text-sm">출석부 조회 중 오류가 발생했습니다.</td></tr>';
+            }
         }
 
         function renderAttendance() {
@@ -439,7 +452,7 @@ export const teacherAttendanceHtml = `
                 const response = await fetch('/api/hrd/attendance', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-                    body: JSON.stringify({ courseId: selectedCourseId, date: selectedDate, attendances })
+                    body: JSON.stringify({ courseId: selectedCourseId, sessionId: selectedSessionId || undefined, date: selectedDate, attendances })
                 });
                 let result;
                 try {

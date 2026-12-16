@@ -219,7 +219,9 @@ export const adminLmsAttendanceHtml = (sidebar: string = hrdSidebar('courses')) 
             if (courseType === 'hrd') {
                 try {
                     const token = localStorage.getItem('token');
-                    const res = await fetch(\`/api/courses/\${courseId}/attendance-info?type=hrd\`, { headers: { 'Authorization': 'Bearer ' + (token || '') } });
+                    const explicitSid = urlParams.get('session_id');
+                    const infoUrl = \`/api/courses/\${courseId}/attendance-info?type=hrd\` + (explicitSid ? \`&session_id=\${encodeURIComponent(explicitSid)}\` : '');
+                    const res = await fetch(infoUrl, { headers: { 'Authorization': 'Bearer ' + (token || '') } });
                     const json = await res.json();
                     if (json && json.success && json.data) {
                         const st = (json.data.session_status || '').toLowerCase();
@@ -244,8 +246,10 @@ export const adminLmsAttendanceHtml = (sidebar: string = hrdSidebar('courses')) 
             try {
                 const token = localStorage.getItem('token');
                 
+                const explicitSessionId = urlParams.get('session_id');
                 let apiUrl = \`/api/courses/\${courseId}/attendance?date=\${date}\`;
                 if (courseType) apiUrl += \`&type=\${courseType}\`;
+                if (explicitSessionId) apiUrl += \`&session_id=\${encodeURIComponent(explicitSessionId)}\`;
 
                 const response = await fetch(apiUrl, {
                     headers: { 'Authorization': 'Bearer ' + token }
@@ -289,7 +293,7 @@ export const adminLmsAttendanceHtml = (sidebar: string = hrdSidebar('courses')) 
                     renderTable();
                     updateStats();
                 } else {
-                    document.getElementById('attendanceTableBody').innerHTML = '<tr><td colspan="7" class="px-6 py-4 text-center text-red-500">데이터 로드 실패</td></tr>';
+                    document.getElementById('attendanceTableBody').innerHTML = '<tr><td colspan="7" class="px-6 py-4 text-center text-red-500">' + (result.error || '데이터 로드 실패') + '</td></tr>';
                 }
             } catch (error) {
                 console.error('Error:', error);
@@ -465,8 +469,12 @@ export const adminLmsAttendanceHtml = (sidebar: string = hrdSidebar('courses')) 
             }
             try {
                 const token = localStorage.getItem('token');
-                let apiUrl = \`/api/courses/\${courseId}/attendance\`;
-                if (courseType) apiUrl += \`?type=\${courseType}\`;
+                const explicitSid = urlParams.get('session_id');
+                const saveParams = new URLSearchParams();
+                if (courseType) saveParams.set('type', courseType);
+                if (explicitSid) saveParams.set('session_id', explicitSid);
+                const saveQs = saveParams.toString();
+                let apiUrl = \`/api/courses/\${courseId}/attendance\` + (saveQs ? \`?\${saveQs}\` : '');
 
                 const response = await fetch(apiUrl, {
                     method: 'POST',
