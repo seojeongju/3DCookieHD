@@ -994,25 +994,71 @@ app.put('/:id', authMiddleware, async (c) => {
         ).run();
 
         if (questions && Array.isArray(questions)) {
-            await DB.prepare('DELETE FROM survey_questions WHERE survey_id = ?').bind(id).run();
+            const existingQRes = await DB.prepare(
+                'SELECT id, order_index FROM survey_questions WHERE survey_id = ? ORDER BY order_index ASC, id ASC'
+            ).bind(id).all<{ id: number; order_index: number }>();
+            const existingQs = existingQRes.results || [];
 
-            if (questions.length > 0) {
-                const stmt = DB.prepare(`
+            const respCountRow = await DB.prepare(
+                'SELECT COUNT(*) as cnt FROM survey_responses WHERE survey_id = ?'
+            ).bind(id).first<{ cnt: number }>();
+            const hasResponses = Number(respCountRow?.cnt || 0) > 0;
+
+            if (updated_type === 'post_lecture' && existingQs.length > 0) {
+                // 강의 후 설문은 고정 11문항이므로 기존 question_id(및 연결된 survey_answers)를 절대 삭제하지 않음
+            } else if (hasResponses) {
+                // 이미 응답이 있는 설문은 기존 question_id를 유지하며 제자리 UPDATE만 수행 (ON DELETE CASCADE로 응답 유실 방지)
+                const existingById = new Map<number, number>();
+                existingQs.forEach((eq) => existingById.set(Number(eq.id), Number(eq.id)));
+
+                const updateStmt = DB.prepare(`
+                    UPDATE survey_questions
+                    SET question_text = ?, question_type = ?, options = ?, order_index = ?
+                    WHERE id = ? AND survey_id = ?
+                `);
+                const insertStmt = DB.prepare(`
                     INSERT INTO survey_questions (survey_id, question_text, question_type, options, order_index)
                     VALUES (?, ?, ?, ?, ?)
                 `);
 
-                const batch = questions.map((q: any, index: number) =>
-                    stmt.bind(
-                        id,
-                        q.question_text,
-                        q.question_type,
-                        q.options ? JSON.stringify(q.options) : null,
-                        index + 1
-                    )
-                );
+                const batch: any[] = [];
+                questions.forEach((q: any, index: number) => {
+                    const qId = q.id != null ? Number(q.id) : NaN;
+                    const matchedId = Number.isFinite(qId) && existingById.has(qId)
+                        ? qId
+                        : (existingQs[index] ? Number(existingQs[index].id) : null);
+                    const opts = q.options ? (typeof q.options === 'string' ? q.options : JSON.stringify(q.options)) : null;
+                    if (matchedId != null) {
+                        batch.push(updateStmt.bind(q.question_text, q.question_type, opts, index + 1, matchedId, id));
+                    } else {
+                        batch.push(insertStmt.bind(id, q.question_text, q.question_type, opts, index + 1));
+                    }
+                });
+                if (batch.length > 0) {
+                    await DB.batch(batch);
+                }
+            } else {
+                // 응답이 0건일 때만 문항 전체 교체 허용
+                await DB.prepare('DELETE FROM survey_questions WHERE survey_id = ?').bind(id).run();
 
-                await DB.batch(batch);
+                if (questions.length > 0) {
+                    const stmt = DB.prepare(`
+                        INSERT INTO survey_questions (survey_id, question_text, question_type, options, order_index)
+                        VALUES (?, ?, ?, ?, ?)
+                    `);
+
+                    const batch = questions.map((q: any, index: number) =>
+                        stmt.bind(
+                            id,
+                            q.question_text,
+                            q.question_type,
+                            q.options ? (typeof q.options === 'string' ? q.options : JSON.stringify(q.options)) : null,
+                            index + 1
+                        )
+                    );
+
+                    await DB.batch(batch);
+                }
             }
         }
 
