@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import type { Bindings, JWTPayload, Course, Enrollment } from '../types';
 import { authMiddleware, requireRole, requireAdmin } from '../middleware/auth';
 import { isRegisteredLmsCourseId } from '../lib/lmsCourseContext';
+import { attendanceKindSql } from '../utils/attendance_enrollment';
+import { DROP_REASONS } from '../utils/enrollment_dropout';
 
 const app = new Hono<{ Bindings: Bindings; Variables: { user: JWTPayload } }>();
 
@@ -117,7 +119,7 @@ app.get('/', authMiddleware, async (c) => {
     }
 
     // HRD: LMS는 course_id=courses.id 인 경우가 대부분. session.id·approved_courses.id 와 숫자 충돌 시 엉뚱한 회차 방지 (courses.ts type=hrd 와 동일 순서)
-    if (typeHrd && courseId && (user.role === 'admin' || user.role === 'teacher')) {
+    if ((typeHrd || Boolean(c.req.query('session_id'))) && courseId && (user.role === 'admin' || user.role === 'teacher')) {
       const courseIdNum = parseInt(String(courseId), 10);
       if (isNaN(courseIdNum)) {
         return c.json({ success: true, data: [], pagination: { page, limit, total: 0, totalPages: 0 } });
@@ -173,7 +175,8 @@ app.get('/', authMiddleware, async (c) => {
 
         let listQuery = `
           SELECT u.id as user_id, u.name as user_name, u.email as user_email, u.phone as user_phone,
-                 cse.enrolled_at as enrolled_at, cse.status as status
+                 cse.enrolled_at as enrolled_at, cse.status as status,
+                 (SELECT COUNT(*) FROM attendance_logs al WHERE al.enrollment_id = cse.id AND ${attendanceKindSql('al', 'session')}) as attendance_count
           FROM course_session_enrollments cse
           INNER JOIN users u ON cse.user_id = u.id
           WHERE cse.session_id = ? AND cse.status IN ('approved', 'enrolled')
@@ -187,9 +190,21 @@ app.get('/', authMiddleware, async (c) => {
         listParams.push(limit, offset);
 
         const { results } = await DB.prepare(listQuery).bind(...listParams).all();
+        const { results: droppedResults } = await DB.prepare(
+          `SELECT u.id as user_id, u.name as user_name, u.email as user_email, u.phone as user_phone,
+                  cse.enrolled_at, cse.status, cse.dropped_at, cse.drop_reason, cse.drop_memo,
+                  (SELECT COUNT(*) FROM attendance_logs al WHERE al.enrollment_id = cse.id AND ${attendanceKindSql('al', 'session')}) as attendance_count
+           FROM course_session_enrollments cse
+           INNER JOIN users u ON cse.user_id = u.id
+           WHERE cse.session_id = ? AND cse.status = 'dropped'
+           ORDER BY cse.dropped_at DESC, u.name ASC`
+        ).bind(asSession.id).all();
         return c.json({
           success: true,
+          session_id: asSession.id,
           data: results || [],
+          dropped: droppedResults || [],
+          drop_reasons: DROP_REASONS,
           pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
         });
       }

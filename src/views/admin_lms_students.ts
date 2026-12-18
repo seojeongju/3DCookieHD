@@ -105,11 +105,12 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                             <th class="px-6 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">상태</th>
                             <th class="px-6 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">등록일</th>
                             <th class="px-6 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">NCS 평가 대리입력</th>
+                            <th class="px-6 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">수강 관리</th>
                         </tr>
                     </thead>
                     <tbody id="studentsTableBody" class="divide-y divide-slate-50">
                         <tr>
-                            <td colspan="5" class="px-8 py-20 text-center text-slate-400">
+                            <td colspan="6" class="px-8 py-20 text-center text-slate-400">
                                 <i class="fas fa-spinner fa-spin text-2xl mb-4 block"></i>
                                 <span class="text-sm font-bold uppercase tracking-widest">수강생 목록을 불러오는 중...</span>
                             </td>
@@ -122,6 +123,40 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                 <nav id="paginationContainer" class="flex flex-wrap items-center justify-center gap-1"></nav>
             </div>
         </div>
+
+        <!-- 중도포기 (중도탈락) 목록 (HRD 회차 연결 시 표시) -->
+        <div id="lmsDroppedSection" class="hidden mt-8 bento-card bg-white rounded-[2.5rem] border border-slate-200/60 shadow-xl overflow-hidden">
+            <div class="px-8 py-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-rose-50/40">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-rose-100 flex items-center justify-center text-rose-600">
+                        <i class="fas fa-user-slash"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
+                            중도포기 (중도탈락)
+                            <span id="lmsDroppedCount" class="text-xs font-bold text-rose-600 bg-rose-100 px-2.5 py-0.5 rounded-full">0명</span>
+                        </h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">중도포기 시 탈락 전 출결·평가 기록은 보존되며 출석부에는 '(중도탈락)'으로 표기됩니다. 잘못 등록한 경우 [등록 취소]로 기록을 완전히 삭제할 수 있습니다.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="overflow-x-auto custom-scrollbar">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50/80 border-b border-slate-100">
+                            <th class="px-8 py-4 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">이름</th>
+                            <th class="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">포기(탈락)일</th>
+                            <th class="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">사유</th>
+                            <th class="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">메모</th>
+                            <th class="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-center">관리</th>
+                        </tr>
+                    </thead>
+                    <tbody id="lmsDroppedTableBody" class="divide-y divide-slate-50">
+                        <tr><td colspan="5" class="px-8 py-10 text-center text-slate-400 text-xs">중도포기(중도탈락)한 훈련생이 없습니다.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -130,6 +165,10 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
             const courseIdIndex = pathParts.indexOf('courses') + 1;
             const courseId = new URLSearchParams(window.location.search).get('session_id') || pathParts[courseIdIndex];
             let allStudents = [];
+            let droppedStudents = [];
+            let dropReasonsMap = {};
+            let resolvedSessionId = new URLSearchParams(window.location.search).get('session_id') || '';
+            let studentLeaveMeta = {};
             let currentPage = 1;
             let limit = 20;
 
@@ -152,7 +191,7 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                 document.getElementById('searchResultTextLms').textContent = '';
                 document.getElementById('paginationRangeLms').textContent = '';
                 const tbody = document.getElementById('studentsTableBody');
-                tbody.innerHTML = '<tr><td colspan="4" class="px-8 py-12 text-center text-slate-400"><i class="fas fa-spinner fa-spin text-2xl mb-4 block"></i>불러오는 중...</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" class="px-8 py-12 text-center text-slate-400"><i class="fas fa-spinner fa-spin text-2xl mb-4 block"></i>불러오는 중...</td></tr>';
                 try {
                     const search = document.getElementById('studentSearch').value.trim();
                     const _sidParam = new URLSearchParams(window.location.search).get('session_id');
@@ -163,10 +202,14 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                     const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + getToken() } });
                     const result = await res.json();
                     if (!result.success) {
-                        tbody.innerHTML = '<tr><td colspan="4" class="px-8 py-12 text-center text-red-500">목록을 불러올 수 없습니다.</td></tr>';
+                        tbody.innerHTML = '<tr><td colspan="6" class="px-8 py-12 text-center text-red-500">목록을 불러올 수 없습니다.</td></tr>';
                         return;
                     }
                     allStudents = result.data || [];
+                    if (result.session_id != null) resolvedSessionId = String(result.session_id);
+                    else if (_sidParam) resolvedSessionId = String(_sidParam);
+                    droppedStudents = Array.isArray(result.dropped) ? result.dropped : [];
+                    dropReasonsMap = result.drop_reasons || {};
                     const p = result.pagination || {};
                     const total = p.total != null ? p.total : 0;
                     const totalPages = p.totalPages != null ? p.totalPages : 1;
@@ -177,23 +220,29 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                         if (sel) sel.value = String(p.limit);
                     }
                     document.getElementById('searchResultTextLms').textContent = '검색결과 ' + total + '건';
+                    const hdrCountEl = document.getElementById('header-studentCount');
+                    if (hdrCountEl) hdrCountEl.textContent = String(total);
                     updateSummary(allStudents, result.pagination || {});
                     renderTable(allStudents);
+                    renderDroppedTable(droppedStudents, dropReasonsMap);
                     const start = total === 0 ? 0 : (pageNum - 1) * (p.limit || limit) + 1;
                     const end = Math.min(pageNum * (p.limit || limit), total);
                     document.getElementById('paginationRangeLms').textContent = total > 0 ? start + '-' + end + ' / ' + total + '건' : '';
                     renderPagination(totalPages, pageNum);
                 } catch (e) {
                     console.error(e);
-                    tbody.innerHTML = '<tr><td colspan="4" class="px-8 py-12 text-center text-red-500">오류가 발생했습니다.</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="6" class="px-8 py-12 text-center text-red-500">오류가 발생했습니다.</td></tr>';
                 }
             }
 
             function updateSummary(list, pagination) {
                 const total = (pagination && pagination.total != null) ? pagination.total : list.length;
-                const approved = list.filter(s => (s.status || '').toLowerCase() === 'approved').length;
+                const approved = list.filter(s => {
+                    const st = (s.status || '').toLowerCase();
+                    return st === 'approved' || st === 'enrolled';
+                }).length;
                 const pending = list.filter(s => (s.status || '').toLowerCase() === 'pending').length;
-                const other = list.length - approved - pending;
+                const other = Math.max(0, list.length - approved - pending);
                 document.getElementById('summaryTotal').textContent = total;
                 document.getElementById('summaryApproved').textContent = approved;
                 document.getElementById('summaryPending').textContent = pending;
@@ -210,37 +259,104 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                     )
                     : students;
                 if (filtered.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="4" class="px-8 py-20 text-center text-slate-400 font-black uppercase text-xs tracking-widest">조회된 수강생이 없습니다.</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="6" class="px-8 py-20 text-center text-slate-400 font-black uppercase text-xs tracking-widest">조회된 수강생이 없습니다.</td></tr>';
                     return;
                 }
+                filtered.forEach(s => {
+                    const sidKey = String(s.user_id || s.student_id || '');
+                    if (sidKey) {
+                        studentLeaveMeta[sidKey] = {
+                            name: s.user_name || '수강생',
+                            attCount: Number(s.attendance_count || 0),
+                            alreadyDropped: false
+                        };
+                    }
+                });
                 tbody.innerHTML = filtered.map(s => {
-                    const statusClass = (s.status || '').toLowerCase() === 'approved' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : (s.status || '').toLowerCase() === 'pending' ? 'bg-amber-50 text-amber-600 border-amber-100' : 'bg-slate-50 text-slate-600 border-slate-100';
-                    const statusText = (s.status || '').toLowerCase() === 'approved' ? '수강중' : (s.status || '').toLowerCase() === 'pending' ? '대기' : (s.status || '');
+                    const stLower = (s.status || '').toLowerCase();
+                    const isActive = stLower === 'approved' || stLower === 'enrolled';
+                    const statusClass = isActive ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : stLower === 'pending' ? 'bg-amber-50 text-amber-600 border-amber-100' : 'bg-slate-50 text-slate-600 border-slate-100';
+                    const statusText = isActive ? '수강중' : stLower === 'pending' ? '대기' : (s.status || '');
                     const date = s.enrolled_at ? s.enrolled_at.split('T')[0] : '-';
                     const studentId = s.user_id || s.student_id; // ensure we get the ID
                     const isAdmin = window.location.pathname.startsWith('/admin');
                     const href = isAdmin
                         ? '/admin/students/' + studentId + '/journey'
                         : '/teacher/courses/' + courseId + '/lms/students/' + studentId + '/consultation?type=hrd';
+                    const leaveActionsHtml = resolvedSessionId
+                        ? '<div class="inline-flex items-center justify-center gap-1.5">' +
+                            '<button type="button" onclick="window.__openLmsLeaveModal(' + Number(studentId) + ', \'dropout\')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black hover:bg-rose-600 hover:text-white transition whitespace-nowrap" title="수강 중 포기 — 기록 보존 및 출석부 (중도탈락) 표기">중도포기</button>' +
+                            '<button type="button" onclick="window.__openLmsLeaveModal(' + Number(studentId) + ', \'cancel\')" class="px-2.5 py-1.5 rounded-xl bg-slate-50 text-slate-600 border border-slate-200 text-xs font-black hover:bg-red-700 hover:text-white hover:border-red-700 transition whitespace-nowrap" title="완전 삭제 — 출석부 등 모든 자료 미잔존">등록 취소</button>' +
+                          '</div>'
+                        : '<span class="text-xs text-slate-300">-</span>';
                     return '<tr class="group hover:bg-slate-50/80 transition-all duration-300 cursor-pointer" data-href="' + href + '">' +
                         '<td class="px-8 py-6">' +
                             '<div class="flex items-center gap-4">' +
-                                '<div class="w-12 h-12 rounded-2xl bg-indigo-100 flex items-center justify-center text-indigo-600 font-black text-lg">' + ((s.user_name || 'S')[0]) + '</div>' +
+                                '<div class="w-12 h-12 rounded-2xl bg-indigo-100 flex items-center justify-center text-indigo-600 font-black text-lg">' + escHtml((s.user_name || 'S')[0]) + '</div>' +
                                 '<div class="flex flex-col">' +
-                                    '<span class="text-sm font-black text-slate-900 tracking-tight">' + (s.user_name || '-') + '</span>' +
-                                    '<span class="text-[10px] font-bold text-slate-400">' + (s.user_email || '-') + '</span>' +
+                                    '<span class="text-sm font-black text-slate-900 tracking-tight">' + escHtml(s.user_name || '-') + '</span>' +
+                                    '<span class="text-[10px] font-bold text-slate-400">' + escHtml(s.user_email || '-') + '</span>' +
                                 '</div>' +
                             '</div>' +
                         '</td>' +
-                        '<td class="px-6 py-6 font-mono text-xs font-bold text-slate-500">' + (s.user_phone || '-') + '</td>' +
+                        '<td class="px-6 py-6 font-mono text-xs font-bold text-slate-500">' + escHtml(s.user_phone || '-') + '</td>' +
                         '<td class="px-6 py-6 text-center">' +
-                            '<span class="px-3 py-1 text-[10px] font-black rounded-full uppercase tracking-widest border ' + statusClass + '">' + statusText + '</span>' +
+                            '<span class="px-3 py-1 text-[10px] font-black rounded-full uppercase tracking-widest border ' + statusClass + '">' + escHtml(statusText) + '</span>' +
                         '</td>' +
-                        '<td class="px-6 py-6 text-xs font-bold text-slate-400 tracking-widest uppercase">' + date + '</td>' +
+                        '<td class="px-6 py-6 text-xs font-bold text-slate-400 tracking-widest uppercase">' + escHtml(date) + '</td>' +
                         '<td class="px-6 py-6 text-center" onclick="event.stopPropagation()">' +
-                            '<button type="button" onclick="window.__openStudentNcsProxy(' + studentId + ', ' + JSON.stringify(s.user_name || '수강생').replace(/"/g, '&quot;') + ')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-black hover:bg-sky-600 hover:text-white transition">' +
+                            '<button type="button" onclick="window.__openStudentNcsProxy(' + Number(studentId) + ', ' + JSON.stringify(s.user_name || '수강생').replace(/"/g, '&quot;') + ')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-black hover:bg-sky-600 hover:text-white transition whitespace-nowrap">' +
                                 '<i class="fas fa-file-circle-plus"></i> 답안·파일 대리입력' +
                             '</button>' +
+                        '</td>' +
+                        '<td class="px-6 py-6 text-center" onclick="event.stopPropagation()">' +
+                            leaveActionsHtml +
+                        '</td>' +
+                    '</tr>';
+                }).join('');
+            }
+
+            function renderDroppedTable(list, reasons) {
+                const sec = document.getElementById('lmsDroppedSection');
+                const tbody = document.getElementById('lmsDroppedTableBody');
+                const countEl = document.getElementById('lmsDroppedCount');
+                if (!sec || !tbody) return;
+                if (!resolvedSessionId) {
+                    sec.classList.add('hidden');
+                    return;
+                }
+                sec.classList.remove('hidden');
+                if (countEl) countEl.textContent = list.length + '명';
+                if (!list || list.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="px-8 py-10 text-center text-slate-400 text-xs">중도포기(중도탈락)한 훈련생이 없습니다.</td></tr>';
+                    return;
+                }
+                list.forEach(d => {
+                    const sidKey = String(d.user_id || '');
+                    if (sidKey) {
+                        studentLeaveMeta[sidKey] = {
+                            name: d.user_name || '수강생',
+                            attCount: Number(d.attendance_count || 0),
+                            alreadyDropped: true
+                        };
+                    }
+                });
+                tbody.innerHTML = list.map(d => {
+                    const uid = Number(d.user_id);
+                    const reasonLabel = (reasons && reasons[d.drop_reason]) || d.drop_reason || '-';
+                    return '<tr class="hover:bg-rose-50/40 transition">' +
+                        '<td class="px-8 py-4">' +
+                            '<div class="font-bold text-sm text-slate-800">' + escHtml(d.user_name || '-') + '</div>' +
+                            (d.user_phone ? '<div class="text-[11px] font-mono text-slate-400">' + escHtml(d.user_phone) + '</div>' : '') +
+                        '</td>' +
+                        '<td class="px-6 py-4 text-xs font-bold text-slate-600 whitespace-nowrap">' + escHtml(d.dropped_at || '-') + '</td>' +
+                        '<td class="px-6 py-4"><span class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 text-xs font-black border border-rose-100">' + escHtml(reasonLabel) + '</span></td>' +
+                        '<td class="px-6 py-4 text-xs text-slate-500 max-w-xs break-words">' + escHtml(d.drop_memo || '-') + '</td>' +
+                        '<td class="px-6 py-4 text-center whitespace-nowrap">' +
+                            '<div class="inline-flex items-center justify-center gap-1.5">' +
+                                '<button type="button" onclick="window.__restoreLmsDropped(' + uid + ')" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black hover:bg-emerald-600 hover:text-white transition">수강 복귀</button>' +
+                                '<button type="button" onclick="window.__openLmsLeaveModal(' + uid + ', \'cancel\')" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-black hover:bg-red-700 hover:text-white transition" title="완전 삭제 — 출석부 등 모든 자료에서 제거">등록 취소</button>' +
+                            '</div>' +
                         '</td>' +
                     '</tr>';
                 }).join('');
@@ -611,6 +727,195 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                 }
             };
 
+            // LMS 수강생 관리: 중도포기(기록 보존) / 등록 취소(완전 삭제) 모달 제어
+            let activeLeaveTarget = { id: null, name: '', attCount: 0, alreadyDropped: false };
+
+            function lmsKstToday() {
+                return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+            }
+
+            function getLmsLeaveMode() {
+                const cancelRadio = document.getElementById('lmsLeaveActionCancel');
+                return (cancelRadio && cancelRadio.checked) ? 'cancel' : 'dropout';
+            }
+
+            window.__syncLmsLeaveUi = function() {
+                const mode = getLmsLeaveMode();
+                const dropoutRadio = document.getElementById('lmsLeaveActionDropout');
+                const cancelRadio = document.getElementById('lmsLeaveActionCancel');
+                const dropoutCard = document.getElementById('lmsLeaveActionDropoutCard');
+                const cancelCard = document.getElementById('lmsLeaveActionCancelCard');
+                const fieldsBox = document.getElementById('lmsDropoutFieldsBox');
+                const warningBox = document.getElementById('lmsCancelWarningBox');
+                const warningDetail = document.getElementById('lmsCancelWarningDetail');
+                const submitBtn = document.getElementById('lmsLeaveSubmitBtn');
+                const targetEl = document.getElementById('lmsLeaveTarget');
+
+                if (dropoutRadio) dropoutRadio.disabled = activeLeaveTarget.alreadyDropped;
+                if (dropoutCard) {
+                    if (activeLeaveTarget.alreadyDropped) {
+                        dropoutCard.className = 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-slate-100 bg-slate-50 opacity-50 cursor-not-allowed transition';
+                    } else if (mode === 'dropout') {
+                        dropoutCard.className = 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-rose-500 bg-rose-50/50 cursor-pointer transition';
+                    } else {
+                        dropoutCard.className = 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-rose-300 cursor-pointer transition';
+                    }
+                }
+                if (cancelCard) {
+                    cancelCard.className = mode === 'cancel'
+                        ? 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-red-600 bg-red-50/60 cursor-pointer transition'
+                        : 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-red-300 cursor-pointer transition';
+                }
+                if (cancelRadio && mode === 'cancel') cancelRadio.checked = true;
+                if (dropoutRadio && mode === 'dropout') dropoutRadio.checked = true;
+
+                if (fieldsBox) fieldsBox.classList.toggle('hidden', mode !== 'dropout');
+                if (warningBox) warningBox.classList.toggle('hidden', mode !== 'cancel');
+
+                if (targetEl) {
+                    const who = (activeLeaveTarget.name || '수강생') + ' 훈련생';
+                    targetEl.textContent = mode === 'cancel'
+                        ? (who + '의 수강 등록을 완전히 취소합니다. (자료 미잔존)')
+                        : (who + '을 이 회차에서 중도포기(중도탈락) 처리합니다.');
+                }
+                if (warningDetail) {
+                    const attText = activeLeaveTarget.attCount > 0
+                        ? ('현재 기록된 출결 ' + activeLeaveTarget.attCount + '건을 포함하여 ')
+                        : '';
+                    warningDetail.textContent = attText + '해당 회차의 수강 배정·출결·평가·설문 응답 기록이 모두 영구 삭제되며, 출석부 등 어떤 자료에도 남지 않습니다.';
+                }
+                if (submitBtn) {
+                    if (mode === 'cancel') {
+                        submitBtn.textContent = '등록 취소 (자료 삭제)';
+                        submitBtn.className = 'px-4 py-2 rounded-xl text-sm font-bold bg-red-700 text-white hover:bg-red-800 transition';
+                    } else {
+                        submitBtn.textContent = '중도포기 처리';
+                        submitBtn.className = 'px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 text-white hover:bg-rose-700 transition';
+                    }
+                }
+            };
+
+            window.__openLmsLeaveModal = function(studentId, defaultMode) {
+                if (!resolvedSessionId) {
+                    alert('연결된 HRD 회차 정보를 찾을 수 없습니다.');
+                    return;
+                }
+                const meta = studentLeaveMeta[String(studentId)] || { name: '수강생', attCount: 0, alreadyDropped: false };
+                activeLeaveTarget = {
+                    id: Number(studentId),
+                    name: meta.name || '수강생',
+                    attCount: Number(meta.attCount || 0),
+                    alreadyDropped: !!meta.alreadyDropped
+                };
+                const mode = activeLeaveTarget.alreadyDropped ? 'cancel' : (defaultMode === 'cancel' ? 'cancel' : 'dropout');
+                const dropoutRadio = document.getElementById('lmsLeaveActionDropout');
+                const cancelRadio = document.getElementById('lmsLeaveActionCancel');
+                if (dropoutRadio) dropoutRadio.checked = (mode === 'dropout');
+                if (cancelRadio) cancelRadio.checked = (mode === 'cancel');
+                const dateEl = document.getElementById('lmsDropoutDate');
+                const reasonEl = document.getElementById('lmsDropoutReason');
+                const memoEl = document.getElementById('lmsDropoutMemo');
+                if (dateEl) dateEl.value = lmsKstToday();
+                if (reasonEl) reasonEl.value = '';
+                if (memoEl) memoEl.value = '';
+                window.__syncLmsLeaveUi();
+                const modal = document.getElementById('lmsLeaveModal');
+                if (modal) {
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+                }
+            };
+
+            window.__closeLmsLeaveModal = function() {
+                const modal = document.getElementById('lmsLeaveModal');
+                if (modal) {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                }
+                activeLeaveTarget = { id: null, name: '', attCount: 0, alreadyDropped: false };
+            };
+
+            window.__submitLmsLeave = async function() {
+                if (!resolvedSessionId || !activeLeaveTarget.id) return;
+                const mode = getLmsLeaveMode();
+                const btn = document.getElementById('lmsLeaveSubmitBtn');
+
+                if (mode === 'cancel') {
+                    const msg = activeLeaveTarget.attCount > 0
+                        ? ('정말로 [' + activeLeaveTarget.name + ']의 등록을 취소하시겠습니까?\\n\\n출결 기록 ' + activeLeaveTarget.attCount + '건을 포함해 이 회차의 모든 수강 자료가 영구 삭제되며 복구할 수 없습니다.')
+                        : ('정말로 [' + activeLeaveTarget.name + ']의 등록을 취소하시겠습니까?\\n\\n해당 회차의 모든 수강 자료가 삭제되어 출석부 등에 남지 않습니다.');
+                    if (!confirm(msg)) return;
+                    if (btn) btn.disabled = true;
+                    try {
+                        const res = await fetch('/api/course-sessions/' + encodeURIComponent(resolvedSessionId) + '/enrollments/' + encodeURIComponent(activeLeaveTarget.id) + '?force=1', {
+                            method: 'DELETE',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
+                            body: JSON.stringify({ force: true })
+                        });
+                        const json = await res.json();
+                        if (json && json.success) {
+                            window.__closeLmsLeaveModal();
+                            await loadStudents(currentPage);
+                        } else {
+                            alert((json && json.error) || '등록 취소 실패');
+                        }
+                    } catch (_) {
+                        alert('등록 취소 처리 중 오류가 발생했습니다.');
+                    } finally {
+                        if (btn) btn.disabled = false;
+                    }
+                    return;
+                }
+
+                const reason = (document.getElementById('lmsDropoutReason') && document.getElementById('lmsDropoutReason').value) || '';
+                if (!reason) {
+                    alert('중도포기 사유를 선택하세요.');
+                    return;
+                }
+                if (btn) btn.disabled = true;
+                try {
+                    const res = await fetch('/api/course-sessions/' + encodeURIComponent(resolvedSessionId) + '/enrollments/' + encodeURIComponent(activeLeaveTarget.id) + '/dropout', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
+                        body: JSON.stringify({
+                            dropped_at: (document.getElementById('lmsDropoutDate') && document.getElementById('lmsDropoutDate').value) || lmsKstToday(),
+                            reason: reason,
+                            memo: (document.getElementById('lmsDropoutMemo') && document.getElementById('lmsDropoutMemo').value) || ''
+                        })
+                    });
+                    const json = await res.json();
+                    if (json && json.success) {
+                        window.__closeLmsLeaveModal();
+                        await loadStudents(currentPage);
+                    } else {
+                        alert((json && json.error) || '중도포기 처리 실패');
+                    }
+                } catch (_) {
+                    alert('중도포기 처리 중 오류가 발생했습니다.');
+                } finally {
+                    if (btn) btn.disabled = false;
+                }
+            };
+
+            window.__restoreLmsDropped = async function(uid) {
+                if (!resolvedSessionId || !uid) return;
+                if (!confirm('중도포기(중도탈락)를 취소하고 다시 수강 중으로 되돌릴까요?')) return;
+                try {
+                    const res = await fetch('/api/course-sessions/' + encodeURIComponent(resolvedSessionId) + '/enrollments/' + encodeURIComponent(uid) + '/restore', {
+                        method: 'POST',
+                        headers: { 'Authorization': 'Bearer ' + getToken() }
+                    });
+                    const json = await res.json();
+                    if (json && json.success) {
+                        await loadStudents(currentPage);
+                    } else {
+                        alert((json && json.error) || '수강 복귀 처리 실패');
+                    }
+                } catch (_) {
+                    alert('수강 복귀 처리 중 오류가 발생했습니다.');
+                }
+            };
+
             document.getElementById('studentSearch').addEventListener('keyup', function(e) {
                 if (e.key === 'Enter') loadStudents(1);
             });
@@ -676,6 +981,63 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
             <div class="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button type="button" onclick="window.__closeStudentNcsProxy()" class="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-100">닫기</button>
                 <button type="button" id="ncsProxySaveBtn" onclick="window.__submitStudentNcsProxy()" class="px-5 py-2.5 rounded-xl bg-sky-600 text-white text-xs font-black hover:bg-sky-700">대리 답안 · 파일 저장</button>
+            </div>
+        </div>
+    </div>
+    <!-- 수강생 관리: 중도포기 / 등록 취소 모달 -->
+    <div id="lmsLeaveModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm items-center justify-center p-4" onclick="if(event.target===this)window.__closeLmsLeaveModal()">
+        <div class="bg-white rounded-[2.5rem] border border-slate-200/60 shadow-2xl w-full max-w-lg p-8">
+            <h3 class="text-lg font-black tracking-tight text-slate-800 mb-1">
+                <i class="fas fa-user-minus text-rose-500 mr-2"></i>수강생 중도포기 / 등록 취소
+            </h3>
+            <p id="lmsLeaveTarget" class="text-sm text-slate-500 mb-4"></p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-5">
+                <label id="lmsLeaveActionDropoutCard" class="relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-rose-500 bg-rose-50/50 cursor-pointer transition">
+                    <input type="radio" name="lmsLeaveActionType" id="lmsLeaveActionDropout" value="dropout" checked onchange="window.__syncLmsLeaveUi()" class="mt-0.5 accent-rose-600">
+                    <div>
+                        <div class="text-sm font-black text-slate-800">중도포기</div>
+                        <div class="text-[11px] text-slate-500 leading-snug mt-0.5">기록 보존 · 출석부에 (중도탈락) 표기</div>
+                    </div>
+                </label>
+                <label id="lmsLeaveActionCancelCard" class="relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-red-300 cursor-pointer transition">
+                    <input type="radio" name="lmsLeaveActionType" id="lmsLeaveActionCancel" value="cancel" onchange="window.__syncLmsLeaveUi()" class="mt-0.5 accent-red-600">
+                    <div>
+                        <div class="text-sm font-black text-red-700">등록 취소</div>
+                        <div class="text-[11px] text-slate-500 leading-snug mt-0.5">완전 삭제 · 출석부 등 모든 자료 미잔존</div>
+                    </div>
+                </label>
+            </div>
+
+            <div id="lmsDropoutFieldsBox">
+                <div class="mb-4 px-3.5 py-2.5 rounded-xl bg-rose-50/70 border border-rose-100 text-xs text-rose-800">
+                    <i class="fas fa-info-circle mr-1"></i>기존 출결·평가 기록이 보존되며 출석부 등에 <strong>(중도탈락)</strong>으로 표기됩니다.
+                </div>
+                <label class="block text-xs font-bold text-slate-500 mb-1">포기(탈락)일</label>
+                <input type="date" id="lmsDropoutDate" class="w-full mb-4 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200 outline-none">
+                <label class="block text-xs font-bold text-slate-500 mb-1">사유</label>
+                <select id="lmsDropoutReason" class="w-full mb-4 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200 outline-none">
+                    <option value="">사유를 선택하세요</option>
+                    <option value="employment">취업</option>
+                    <option value="personal">개인 사정</option>
+                    <option value="attendance">출석 미달</option>
+                    <option value="other">기타</option>
+                </select>
+                <label class="block text-xs font-bold text-slate-500 mb-1">메모 (선택)</label>
+                <textarea id="lmsDropoutMemo" rows="3" maxlength="500" placeholder="예: 10/7 전화 상담 후 포기 의사 확인" class="w-full mb-6 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200 outline-none"></textarea>
+            </div>
+
+            <div id="lmsCancelWarningBox" class="hidden mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-900 space-y-2">
+                <div class="flex items-center gap-2 text-sm font-black text-red-700">
+                    <i class="fas fa-exclamation-triangle"></i> 이 회차의 모든 수강 자료가 영구 삭제됩니다
+                </div>
+                <p id="lmsCancelWarningDetail" class="text-xs leading-relaxed text-red-800"></p>
+                <p class="text-[11px] text-red-600/90">※ 훈련생 회원 계정 자체는 삭제되지 않으며, 이후 다시 과정에 배정할 수 있습니다.</p>
+            </div>
+
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="window.__closeLmsLeaveModal()" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition">닫기</button>
+                <button type="button" id="lmsLeaveSubmitBtn" onclick="window.__submitLmsLeave()" class="px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 text-white hover:bg-rose-700 transition">중도포기 처리</button>
             </div>
         </div>
     </div>
