@@ -1576,7 +1576,8 @@ app.get('/:id/enrollments', authMiddleware, requireRole('admin', 'teacher', 'ins
 
     const { results } = await DB.prepare(
       `SELECT e.id, e.session_id, e.user_id, e.status, e.enrolled_at,
-              u.name, u.phone, u.email
+              u.name, u.phone, u.email,
+              (SELECT COUNT(*) FROM attendance_logs al WHERE al.enrollment_id = e.id AND ${attendanceKindSql('al', 'session')}) AS attendance_count
        FROM course_session_enrollments e
        INNER JOIN users u ON u.id = e.user_id
        WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled')
@@ -1585,7 +1586,8 @@ app.get('/:id/enrollments', authMiddleware, requireRole('admin', 'teacher', 'ins
 
     const { results: dropped } = await DB.prepare(
       `SELECT e.id, e.session_id, e.user_id, e.status, e.enrolled_at, e.dropped_at, e.drop_reason, e.drop_memo,
-              u.name, u.phone, u.email
+              u.name, u.phone, u.email,
+              (SELECT COUNT(*) FROM attendance_logs al WHERE al.enrollment_id = e.id AND ${attendanceKindSql('al', 'session')}) AS attendance_count
        FROM course_session_enrollments e
        INNER JOIN users u ON u.id = e.user_id
        WHERE e.session_id = ? AND e.status = 'dropped'
@@ -1757,7 +1759,7 @@ app.post('/:id/enrollments/:userId/dropout', authMiddleware, requireRole('admin'
     if (isNaN(id) || isNaN(userId)) return c.json({ success: false, error: '잘못된 ID' }, 400);
     const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
     const reason = String(body.reason || '');
-    if (!DROP_REASONS[reason]) return c.json({ success: false, error: '중도탈락 사유를 선택하세요' }, 400);
+    if (!DROP_REASONS[reason]) return c.json({ success: false, error: '중도포기 사유를 선택하세요' }, 400);
     const kstToday = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const droppedAt = /^\d{4}-\d{2}-\d{2}$/.test(String(body.dropped_at || '')) ? String(body.dropped_at) : kstToday;
     const memo = String(body.memo || '').trim().slice(0, 500) || null;
@@ -1769,7 +1771,7 @@ app.post('/:id/enrollments/:userId/dropout', authMiddleware, requireRole('admin'
     ).bind(droppedAt, reason, memo, id, userId).run();
     if ((res.meta?.changes ?? 0) === 0) return c.json({ success: false, error: '이 회차에 수강 중인 기록이 없습니다' }, 404);
     await recomputeJourneyAfterLeave(DB, userId);
-    return c.json({ success: true, message: '중도탈락으로 처리했습니다' });
+    return c.json({ success: true, message: '중도포기(중도탈락)로 처리했습니다' });
   } catch (e) {
     console.error('course-sessions enrollments dropout:', e);
     return c.json({ success: false, error: '중도탈락 처리 실패' }, 500);
@@ -1804,34 +1806,149 @@ app.post('/:id/enrollments/:userId/restore', authMiddleware, requireRole('admin'
 
 /**
  * DELETE /api/course-sessions/:id/enrollments/:userId
- * 잘못 등록한 수강생 등록 해제. 출결 기록이 있으면 지우지 않고 중도탈락 처리를 안내
+ * 등록 취소(완전 삭제): 수강 배정 및 해당 회차 출결·설문·평가 등 연관 기록을 모두 삭제해 자료가 남지 않도록 함
+ * - ?force=1 또는 body.force=true 지정 시 출결 기록이 있거나 이미 중도포기된 상태여도 일괄 삭제
  */
 app.delete('/:id/enrollments/:userId', authMiddleware, requireRole('admin', 'teacher', 'instructor'), async (c) => {
   try {
     const id = parseInt(c.req.param('id'), 10);
     const userId = parseInt(c.req.param('userId'), 10);
     if (isNaN(id) || isNaN(userId)) return c.json({ success: false, error: '잘못된 ID' }, 400);
+    const forceParam = String(c.req.query('force') || '').toLowerCase();
+    const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+    const force =
+      forceParam === '1' ||
+      forceParam === 'true' ||
+      body?.force === true ||
+      body?.force === 1 ||
+      String(body?.force || '') === '1';
+
     const { DB } = c.env;
     const enrollment = await DB.prepare(
-      'SELECT id FROM course_session_enrollments WHERE session_id = ? AND user_id = ?'
-    ).bind(id, userId).first<{ id: number }>();
+      'SELECT id, status FROM course_session_enrollments WHERE session_id = ? AND user_id = ?'
+    ).bind(id, userId).first<{ id: number; status: string }>();
     if (!enrollment) return c.json({ success: false, error: '등록 기록이 없습니다' }, 404);
+
     const logs = await DB.prepare(
       `SELECT COUNT(*) AS n FROM attendance_logs WHERE enrollment_id = ? AND ${attendanceKindSql('', 'session')}`
     ).bind(enrollment.id).first<{ n: number }>();
-    if (Number(logs?.n ?? 0) > 0) {
+    const attendanceCount = Number(logs?.n ?? 0);
+    if (!force && attendanceCount > 0) {
       return c.json({
         success: false,
         code: 'HAS_ATTENDANCE',
-        error: `출결 기록(${logs?.n}건)이 있어 삭제할 수 없습니다. 중도 포기라면 '중도탈락'으로 처리해 주세요.`,
+        attendance_count: attendanceCount,
+        error: `출결 기록(${attendanceCount}건)이 있습니다. 기록을 보존하려면 [중도포기]를, 기록까지 모두 삭제하려면 [등록 취소(완전 삭제)]를 선택하세요.`,
       }, 409);
     }
+
+    const safeRun = async (sql: string, ...binds: (string | number | null)[]) => {
+      try {
+        await DB.prepare(sql).bind(...binds).run();
+      } catch (err) {
+        const msg = String((err as Error)?.message ?? err);
+        if (!/no such table|no such column/i.test(msg)) throw err;
+      }
+    };
+
+    // 1) 회차 출결 기록 삭제 (코어 테이블)
+    await DB.prepare(
+      `DELETE FROM attendance_logs WHERE enrollment_id = ? AND ${attendanceKindSql('', 'session')}`
+    ).bind(enrollment.id).run();
+
+    // 2) 회차 직접 귀속 기록 삭제 (사전평가 CBT 제출, 회차별 설문 응답)
+    await safeRun('DELETE FROM ncs_cbt_submissions WHERE session_id = ? AND user_id = ?', id, userId);
+    await safeRun(
+      `DELETE FROM survey_answers WHERE response_id IN (
+         SELECT sr.id FROM survey_responses sr
+         INNER JOIN surveys s ON s.id = sr.survey_id
+         WHERE s.session_id = ? AND sr.student_id = ?
+       )`,
+      id,
+      userId
+    );
+    await safeRun(
+      'DELETE FROM survey_responses WHERE student_id = ? AND survey_id IN (SELECT id FROM surveys WHERE session_id = ?)',
+      userId,
+      id
+    );
+
+    // 3) 이 회차가 단독으로 소유한 전용 lms_course_id가 있다면 해당 과정 귀속 평가·과제·시험·설문·레거시 수강 기록도 함께 정리
+    const sessionRow = await DB.prepare('SELECT lms_course_id FROM course_sessions WHERE id = ?')
+      .bind(id)
+      .first<{ lms_course_id: number | null }>();
+    if (sessionRow?.lms_course_id != null) {
+      const sharedRow = await DB.prepare('SELECT COUNT(*) AS n FROM course_sessions WHERE lms_course_id = ?')
+        .bind(sessionRow.lms_course_id)
+        .first<{ n: number }>();
+      if (Number(sharedRow?.n ?? 0) === 1) {
+        const lmsCourseId = sessionRow.lms_course_id;
+        await safeRun(
+          `DELETE FROM survey_answers WHERE response_id IN (
+             SELECT sr.id FROM survey_responses sr
+             INNER JOIN surveys s ON s.id = sr.survey_id
+             WHERE s.course_id = ? AND sr.student_id = ?
+           )`,
+          lmsCourseId,
+          userId
+        );
+        await safeRun(
+          'DELETE FROM survey_responses WHERE student_id = ? AND survey_id IN (SELECT id FROM surveys WHERE course_id = ?)',
+          userId,
+          lmsCourseId
+        );
+        await safeRun(
+          'DELETE FROM ncs_evidence WHERE student_id = ? AND plan_id IN (SELECT id FROM ncs_evaluation_plans WHERE course_id = ?)',
+          userId,
+          lmsCourseId
+        );
+        await safeRun(
+          'DELETE FROM ncs_evaluation_results WHERE student_id = ? AND plan_id IN (SELECT id FROM ncs_evaluation_plans WHERE course_id = ?)',
+          userId,
+          lmsCourseId
+        );
+        await safeRun(
+          `DELETE FROM exam_answers WHERE submission_id IN (
+             SELECT es.id FROM exam_submissions es
+             INNER JOIN exams ex ON ex.id = es.exam_id
+             WHERE ex.course_id = ? AND es.student_id = ?
+           )`,
+          lmsCourseId,
+          userId
+        );
+        await safeRun(
+          'DELETE FROM exam_submissions WHERE student_id = ? AND exam_id IN (SELECT id FROM exams WHERE course_id = ?)',
+          userId,
+          lmsCourseId
+        );
+        await safeRun(
+          'DELETE FROM assignment_submissions WHERE student_id = ? AND assignment_id IN (SELECT id FROM assignments WHERE course_id = ?)',
+          userId,
+          lmsCourseId
+        );
+        await safeRun(
+          `DELETE FROM attendance_logs WHERE enrollment_id IN (
+             SELECT id FROM enrollments WHERE course_id = ? AND user_id = ?
+           ) AND ${attendanceKindSql('', 'course')}`,
+          lmsCourseId,
+          userId
+        );
+        await safeRun('DELETE FROM enrollments WHERE course_id = ? AND user_id = ?', lmsCourseId, userId);
+      }
+    }
+
+    // 4) 회차 수강 배정 레코드 삭제 및 훈련생 여정 상태 재계산 (회원 계정은 유지)
     await DB.prepare('DELETE FROM course_session_enrollments WHERE id = ?').bind(enrollment.id).run();
     await recomputeJourneyAfterLeave(DB, userId);
-    return c.json({ success: true, message: '등록이 해제되었습니다' });
+
+    return c.json({
+      success: true,
+      message: '등록이 취소되어 해당 회차의 모든 기록이 삭제되었습니다.',
+      deleted_attendance_count: attendanceCount,
+    });
   } catch (e) {
     console.error('course-sessions enrollments delete:', e);
-    return c.json({ success: false, error: '등록 해제 실패' }, 500);
+    return c.json({ success: false, error: '등록 취소 처리 실패' }, 500);
   }
 });
 

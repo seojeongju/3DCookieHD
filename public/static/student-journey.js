@@ -173,7 +173,7 @@
                 list.innerHTML = data.map(function (item) {
                     var startDate = (item.training_start_date || '').split('T')[0];
                     var endDate = (item.training_end_date || '').split('T')[0];
-                    var statusMap = { 'enrolled': '등록됨', 'approved': '등록됨', 'completed': '수료', 'dropout': '중도탈락', 'cancelled': '취소됨' };
+                    var statusMap = { 'enrolled': '등록됨', 'approved': '등록됨', 'completed': '수료', 'dropped': '중도포기', 'dropout': '중도탈락', 'cancelled': '취소됨' };
                     var sessionStatusMap = { 'recruiting': '모집중', 'in_progress': '진행중', 'completed': '종료' };
 
                     return '<div class="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm hover:shadow-md transition-all">' +

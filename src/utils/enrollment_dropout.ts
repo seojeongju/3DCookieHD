@@ -50,6 +50,6 @@ export async function recomputeJourneyAfterLeave(DB: D1Database, userId: number)
     `SELECT 1 AS ok FROM course_session_enrollments WHERE user_id = ? AND status = 'dropped' LIMIT 1`,
   ).bind(userId).first();
   await DB.prepare(
-    `UPDATE hrd_student_details SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status = 'learning'`,
+    `UPDATE hrd_student_details SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND status IN ('learning', 'dropout')`,
   ).bind(dropped ? 'dropout' : 'registered', userId).run();
 }

@@ -1563,7 +1563,7 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
                                 <tr>
                                     <th class="p-2 text-left border-b border-slate-200">이름</th>
                                     <th class="p-2 text-left border-b border-slate-200">연락처</th>
-                                    <th class="p-2 w-36 text-center border-b border-slate-200">관리</th>
+                                    <th class="p-2 w-44 text-center border-b border-slate-200">관리</th>
                                 </tr>
                             </thead>
                             <tbody id="enrolledListBody" class="divide-y divide-slate-100">
@@ -1605,14 +1605,14 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
                 </div>
             </div>
 
-            <!-- 중도탈락 -->
+            <!-- 중도포기 (중도탈락) -->
             <div class="mt-6 bg-white border border-slate-200/60 rounded-2xl shadow-sm overflow-hidden">
-                <div class="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                <div class="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     <h3 class="font-black tracking-tight text-slate-700 flex items-center gap-2">
-                        <i class="fas fa-user-slash text-rose-500"></i> 중도탈락
+                        <i class="fas fa-user-slash text-rose-500"></i> 중도포기 (중도탈락)
                         <span id="droppedCount" class="text-slate-400 text-xs font-normal">0명</span>
                     </h3>
-                    <p class="text-[11px] text-slate-400">탈락 전 출결·일지 기록은 그대로 보존되며 출석부에는 '(중도탈락)'으로 표시됩니다.</p>
+                    <p class="text-[11px] text-slate-400">중도포기 시 탈락 전 출결·일지 기록은 그대로 보존되며 출석부에는 '(중도탈락)'으로 표시됩니다. 잘못 등록한 경우 [등록 취소]로 기록을 완전히 삭제할 수 있습니다.</p>
                 </div>
                 <div class="overflow-auto custom-scrollbar max-h-[320px]">
                     <table class="w-full text-sm border-collapse">
@@ -1622,37 +1622,74 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
                                 <th class="p-2 text-left border-b border-slate-200">탈락일</th>
                                 <th class="p-2 text-left border-b border-slate-200">사유</th>
                                 <th class="p-2 text-left border-b border-slate-200">메모</th>
-                                <th class="p-2 w-24 text-center border-b border-slate-200">관리</th>
+                                <th class="p-2 w-40 text-center border-b border-slate-200">관리</th>
                             </tr>
                         </thead>
                         <tbody id="droppedListBody" class="divide-y divide-slate-100">
-                            <tr><td colspan="5" class="p-4 text-center text-slate-400 text-xs">중도탈락한 훈련생이 없습니다.</td></tr>
+                            <tr><td colspan="5" class="p-4 text-center text-slate-400 text-xs">중도포기(중도탈락)한 훈련생이 없습니다.</td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
         </div>
 
-        <!-- 중도탈락 처리 모달 -->
+        <!-- 수강생 중도포기 / 등록 취소 모달 -->
         <div id="dropoutModal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div class="bg-white rounded-[2.5rem] border border-slate-200/60 shadow-xl w-full max-w-md p-8">
-                <h3 class="text-lg font-black tracking-tight text-slate-800 mb-1"><i class="fas fa-user-slash text-rose-500 mr-2"></i>중도탈락 처리</h3>
-                <p id="dropoutTarget" class="text-sm text-slate-500 mb-5"></p>
-                <label class="block text-xs font-bold text-slate-500 mb-1">탈락일</label>
-                <input type="date" id="dropoutDate" class="w-full mb-4 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200">
-                <label class="block text-xs font-bold text-slate-500 mb-1">사유</label>
-                <select id="dropoutReason" class="w-full mb-4 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200">
-                    <option value="">사유를 선택하세요</option>
-                    <option value="employment">취업</option>
-                    <option value="personal">개인 사정</option>
-                    <option value="attendance">출석 미달</option>
-                    <option value="other">기타</option>
-                </select>
-                <label class="block text-xs font-bold text-slate-500 mb-1">메모 (선택)</label>
-                <textarea id="dropoutMemo" rows="3" maxlength="500" placeholder="예: 10/7 전화 상담 후 포기 의사 확인" class="w-full mb-6 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200"></textarea>
+            <div class="bg-white rounded-[2.5rem] border border-slate-200/60 shadow-xl w-full max-w-lg p-8">
+                <h3 id="leaveModalTitle" class="text-lg font-black tracking-tight text-slate-800 mb-1">
+                    <i class="fas fa-user-minus text-rose-500 mr-2"></i>수강생 중도포기 / 등록 취소
+                </h3>
+                <p id="dropoutTarget" class="text-sm text-slate-500 mb-4"></p>
+
+                <!-- 처리 구분 선택 (중도포기 vs 등록 취소) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-5">
+                    <label id="leaveActionDropoutCard" class="relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-rose-500 bg-rose-50/50 cursor-pointer transition">
+                        <input type="radio" name="leaveActionType" id="leaveActionDropout" value="dropout" checked class="mt-0.5 accent-rose-600">
+                        <div>
+                            <div class="text-sm font-black text-slate-800">중도포기</div>
+                            <div class="text-[11px] text-slate-500 leading-snug mt-0.5">기록 보존 · 출석부에 (중도탈락) 표기</div>
+                        </div>
+                    </label>
+                    <label id="leaveActionCancelCard" class="relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-red-300 cursor-pointer transition">
+                        <input type="radio" name="leaveActionType" id="leaveActionCancel" value="cancel" class="mt-0.5 accent-red-600">
+                        <div>
+                            <div class="text-sm font-black text-red-700">등록 취소</div>
+                            <div class="text-[11px] text-slate-500 leading-snug mt-0.5">완전 삭제 · 출석부 등 모든 자료 미잔존</div>
+                        </div>
+                    </label>
+                </div>
+
+                <!-- 중도포기 입력 란 -->
+                <div id="dropoutFieldsBox">
+                    <div class="mb-4 px-3.5 py-2.5 rounded-xl bg-rose-50/70 border border-rose-100 text-xs text-rose-800">
+                        <i class="fas fa-info-circle mr-1"></i>기존 출결·평가 기록이 보존되며 출석부 등에 <strong>(중도탈락)</strong>으로 표기됩니다.
+                    </div>
+                    <label class="block text-xs font-bold text-slate-500 mb-1">포기(탈락)일</label>
+                    <input type="date" id="dropoutDate" class="w-full mb-4 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200">
+                    <label class="block text-xs font-bold text-slate-500 mb-1">사유</label>
+                    <select id="dropoutReason" class="w-full mb-4 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200">
+                        <option value="">사유를 선택하세요</option>
+                        <option value="employment">취업</option>
+                        <option value="personal">개인 사정</option>
+                        <option value="attendance">출석 미달</option>
+                        <option value="other">기타</option>
+                    </select>
+                    <label class="block text-xs font-bold text-slate-500 mb-1">메모 (선택)</label>
+                    <textarea id="dropoutMemo" rows="3" maxlength="500" placeholder="예: 10/7 전화 상담 후 포기 의사 확인" class="w-full mb-6 px-3 py-2 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-rose-200"></textarea>
+                </div>
+
+                <!-- 등록 취소(완전 삭제) 경고 란 -->
+                <div id="cancelWarningBox" class="hidden mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-900 space-y-2">
+                    <div class="flex items-center gap-2 text-sm font-black text-red-700">
+                        <i class="fas fa-exclamation-triangle"></i> 이 회차의 모든 수강 자료가 영구 삭제됩니다
+                    </div>
+                    <p id="cancelWarningDetail" class="text-xs leading-relaxed text-red-800"></p>
+                    <p class="text-[11px] text-red-600/90">※ 훈련생 회원 계정 자체는 삭제되지 않으며, 이후 다시 과정에 배정할 수 있습니다.</p>
+                </div>
+
                 <div class="flex justify-end gap-2">
-                    <button type="button" id="dropoutCancel" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition">취소</button>
-                    <button type="button" id="dropoutSubmit" class="px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 text-white hover:bg-rose-700 transition">중도탈락 처리</button>
+                    <button type="button" id="dropoutCancel" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition">닫기</button>
+                    <button type="button" id="dropoutSubmit" class="px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 text-white hover:bg-rose-700 transition">중도포기 처리</button>
                 </div>
             </div>
         </div>
@@ -1666,6 +1703,6 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
     <script>
         window.ENROLL_SESSION_ID = ${sessionId ? JSON.stringify(sessionId) : 'null'};
     </script>
-    <script src="/static/session-enrollments.js"></script>
+    <script src="/static/session-enrollments.js?v=20261218"></script>
     `
     );

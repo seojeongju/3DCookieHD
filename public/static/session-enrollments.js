@@ -71,40 +71,37 @@
                 tbody.innerHTML = enrolledList.map(function (e) {
                     var name = (e.name || '').replace(/</g, '&lt;');
                     var phone = (e.phone || '').replace(/</g, '&lt;');
+                    var attCount = Number(e.attendance_count || 0);
                     return '<tr class="hover:bg-slate-50 group">' +
                         '<td class="p-2 text-slate-700 font-medium cursor-pointer hover:text-blue-600 transition" onclick="window.location.href=\'/admin/students/' + e.user_id + '/journey\'" title="여정 관리로 이동">' +
                         name + ' <i class="fas fa-external-link-alt text-[10px] ml-1 opacity-0 group-hover:opacity-100 transition"></i></td>' +
                         '<td class="p-2 text-slate-600">' + phone + '</td>' +
                         '<td class="p-2 text-center whitespace-nowrap">' +
                         '<button type="button" class="text-sky-600 hover:text-sky-800 text-xs font-bold enroll-send-pin mr-2" data-user-id="' + e.user_id + '">메일</button>' +
-                        '<button type="button" class="text-rose-600 hover:text-rose-800 text-xs font-bold enroll-dropout mr-2" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" title="수강 중 포기한 훈련생 — 기록 보존">중도탈락</button>' +
-                        '<button type="button" class="text-slate-400 hover:text-slate-600 text-xs font-bold enroll-remove" data-user-id="' + e.user_id + '" title="잘못 등록한 경우만 — 출결 기록이 있으면 불가">등록 취소</button>' +
+                        '<button type="button" class="text-rose-600 hover:text-rose-800 text-xs font-bold enroll-dropout mr-2" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-attendance-count="' + attCount + '" title="수강 중 포기 — 기록 보존 및 출석부 (중도탈락) 표기">중도포기</button>' +
+                        '<button type="button" class="text-slate-500 hover:text-red-700 text-xs font-bold enroll-remove" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-attendance-count="' + attCount + '" title="완전 삭제 — 출석부 등 모든 자료 미잔존">등록 취소</button>' +
                         '</td></tr>';
                 }).join('');
                 tbody.querySelectorAll('.enroll-dropout').forEach(function (btn) {
                     btn.addEventListener('click', function () {
-                        openDropoutModal(btn.getAttribute('data-user-id'), btn.getAttribute('data-name'));
+                        openLeaveModal(
+                            btn.getAttribute('data-user-id'),
+                            btn.getAttribute('data-name'),
+                            'dropout',
+                            parseInt(btn.getAttribute('data-attendance-count') || '0', 10) || 0,
+                            false
+                        );
                     });
                 });
                 tbody.querySelectorAll('.enroll-remove').forEach(function (btn) {
                     btn.addEventListener('click', function () {
-                        var uid = btn.getAttribute('data-user-id');
-                        if (!uid || !confirm('잘못 등록한 수강생의 등록을 취소할까요?\n\n수강 중 포기한 경우에는 [중도탈락]을 사용하세요.')) return;
-                        fetch('/api/course-sessions/' + currentSessionId + '/enrollments/' + uid, {
-                            method: 'DELETE',
-                            headers: headers()
-                        }).then(function (r) { return r.json(); }).then(function (res) {
-                            if (res.success) {
-                                loadEnrolled();
-                            } else if (res.code === 'HAS_ATTENDANCE') {
-                                if (confirm(res.error + '\n\n지금 중도탈락으로 처리할까요?')) {
-                                    var row = enrolledList.find(function (x) { return String(x.user_id) === String(uid); });
-                                    openDropoutModal(uid, row ? row.name : '');
-                                }
-                            } else {
-                                alert(res.error || '등록 취소 실패');
-                            }
-                        }).catch(function () { alert('오류가 발생했습니다.'); });
+                        openLeaveModal(
+                            btn.getAttribute('data-user-id'),
+                            btn.getAttribute('data-name'),
+                            'cancel',
+                            parseInt(btn.getAttribute('data-attendance-count') || '0', 10) || 0,
+                            false
+                        );
                     });
                 });
                 tbody.querySelectorAll('.enroll-send-pin').forEach(function (btn) {
@@ -129,22 +126,25 @@
         if (countEl) countEl.textContent = list.length + '명';
         if (!tbody) return;
         if (list.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-slate-400 text-xs">중도탈락한 훈련생이 없습니다.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="5" class="p-4 text-center text-slate-400 text-xs">중도포기(중도탈락)한 훈련생이 없습니다.</td></tr>';
             return;
         }
         tbody.innerHTML = list.map(function (d) {
+            var attCount = Number(d.attendance_count || 0);
             return '<tr class="hover:bg-rose-50/40">' +
                 '<td class="p-2 text-slate-700 font-medium cursor-pointer hover:text-blue-600" onclick="window.location.href=\'/admin/students/' + d.user_id + '/journey\'">' + esc(d.name) + '</td>' +
                 '<td class="p-2 text-slate-600 whitespace-nowrap">' + esc(d.dropped_at || '-') + '</td>' +
                 '<td class="p-2"><span class="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-600 text-xs font-bold">' + esc(reasons[d.drop_reason] || d.drop_reason || '-') + '</span></td>' +
                 '<td class="p-2 text-slate-500 text-xs">' + esc(d.drop_memo || '') + '</td>' +
-                '<td class="p-2 text-center"><button type="button" class="text-emerald-600 hover:text-emerald-800 text-xs font-bold enroll-restore" data-user-id="' + d.user_id + '">수강 복귀</button></td>' +
-                '</tr>';
+                '<td class="p-2 text-center whitespace-nowrap">' +
+                '<button type="button" class="text-emerald-600 hover:text-emerald-800 text-xs font-bold enroll-restore mr-2" data-user-id="' + d.user_id + '">수강 복귀</button>' +
+                '<button type="button" class="text-red-600 hover:text-red-800 text-xs font-bold enroll-dropped-cancel" data-user-id="' + d.user_id + '" data-name="' + esc(d.name || '') + '" data-attendance-count="' + attCount + '" title="완전 삭제 — 출석부 등 모든 자료에서 제거">등록 취소</button>' +
+                '</td></tr>';
         }).join('');
         tbody.querySelectorAll('.enroll-restore').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var uid = btn.getAttribute('data-user-id');
-                if (!uid || !confirm('중도탈락을 취소하고 다시 수강 중으로 되돌릴까요?')) return;
+                if (!uid || !confirm('중도포기(중도탈락)를 취소하고 다시 수강 중으로 되돌릴까요?')) return;
                 fetch('/api/course-sessions/' + currentSessionId + '/enrollments/' + uid + '/restore', {
                     method: 'POST',
                     headers: headers()
@@ -154,40 +154,166 @@
                 }).catch(function () { alert('오류가 발생했습니다.'); });
             });
         });
+        tbody.querySelectorAll('.enroll-dropped-cancel').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                openLeaveModal(
+                    btn.getAttribute('data-user-id'),
+                    btn.getAttribute('data-name'),
+                    'cancel',
+                    parseInt(btn.getAttribute('data-attendance-count') || '0', 10) || 0,
+                    true
+                );
+            });
+        });
     }
 
     var dropoutUserId = null;
+    var leaveModalTargetName = '';
+    var leaveModalAttendanceCount = 0;
+    var leaveModalAlreadyDropped = false;
 
     function kstToday() {
         return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     }
 
-    function openDropoutModal(uid, name) {
+    function getSelectedLeaveMode() {
+        var cancelRadio = document.getElementById('leaveActionCancel');
+        if (cancelRadio && cancelRadio.checked) return 'cancel';
+        return 'dropout';
+    }
+
+    function syncLeaveModalUi() {
+        var mode = getSelectedLeaveMode();
+        var dropoutRadio = document.getElementById('leaveActionDropout');
+        var cancelRadio = document.getElementById('leaveActionCancel');
+        var dropoutCard = document.getElementById('leaveActionDropoutCard');
+        var cancelCard = document.getElementById('leaveActionCancelCard');
+        var fieldsBox = document.getElementById('dropoutFieldsBox');
+        var warningBox = document.getElementById('cancelWarningBox');
+        var warningDetail = document.getElementById('cancelWarningDetail');
+        var submitBtn = document.getElementById('dropoutSubmit');
+        var targetEl = document.getElementById('dropoutTarget');
+
+        if (dropoutRadio) {
+            dropoutRadio.disabled = leaveModalAlreadyDropped;
+        }
+        if (dropoutCard) {
+            if (leaveModalAlreadyDropped) {
+                dropoutCard.className = 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-slate-100 bg-slate-50 opacity-50 cursor-not-allowed transition';
+            } else if (mode === 'dropout') {
+                dropoutCard.className = 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-rose-500 bg-rose-50/50 cursor-pointer transition';
+            } else {
+                dropoutCard.className = 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-rose-300 cursor-pointer transition';
+            }
+        }
+        if (cancelCard) {
+            if (mode === 'cancel') {
+                cancelCard.className = 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-red-600 bg-red-50/60 cursor-pointer transition';
+            } else {
+                cancelCard.className = 'relative flex items-start gap-2.5 p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-red-300 cursor-pointer transition';
+            }
+        }
+        if (cancelRadio && mode === 'cancel') cancelRadio.checked = true;
+        if (dropoutRadio && mode === 'dropout') dropoutRadio.checked = true;
+
+        if (fieldsBox) fieldsBox.classList.toggle('hidden', mode !== 'dropout');
+        if (warningBox) warningBox.classList.toggle('hidden', mode !== 'cancel');
+
+        if (targetEl) {
+            var who = leaveModalTargetName ? (leaveModalTargetName + ' 훈련생') : '이 훈련생';
+            targetEl.textContent = mode === 'cancel'
+                ? (who + '의 수강 등록을 완전히 취소합니다. (자료 미잔존)')
+                : (who + '을 이 회차에서 중도포기(중도탈락) 처리합니다.');
+        }
+
+        if (warningDetail) {
+            var attText = leaveModalAttendanceCount > 0
+                ? ('현재 기록된 출결 ' + leaveModalAttendanceCount + '건을 포함하여 ')
+                : '';
+            warningDetail.textContent = attText + '해당 회차의 수강 배정·출결·평가·설문 응답 기록이 모두 영구 삭제되며, 출석부 등 어떤 자료에도 남지 않습니다.';
+        }
+
+        if (submitBtn) {
+            if (mode === 'cancel') {
+                submitBtn.textContent = '등록 취소 (자료 삭제)';
+                submitBtn.className = 'px-4 py-2 rounded-xl text-sm font-bold bg-red-700 text-white hover:bg-red-800 transition';
+            } else {
+                submitBtn.textContent = '중도포기 처리';
+                submitBtn.className = 'px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 text-white hover:bg-rose-700 transition';
+            }
+        }
+    }
+
+    function openLeaveModal(uid, name, defaultMode, attendanceCount, alreadyDropped) {
         var modal = document.getElementById('dropoutModal');
         if (!modal || !uid) return;
         dropoutUserId = uid;
-        document.getElementById('dropoutTarget').textContent = (name || '') + ' 훈련생을 이 회차에서 중도탈락 처리합니다.';
+        leaveModalTargetName = name || '';
+        leaveModalAttendanceCount = Number(attendanceCount || 0);
+        leaveModalAlreadyDropped = !!alreadyDropped;
+
+        var mode = alreadyDropped ? 'cancel' : (defaultMode === 'cancel' ? 'cancel' : 'dropout');
+        var dropoutRadio = document.getElementById('leaveActionDropout');
+        var cancelRadio = document.getElementById('leaveActionCancel');
+        if (dropoutRadio) dropoutRadio.checked = (mode === 'dropout');
+        if (cancelRadio) cancelRadio.checked = (mode === 'cancel');
+
         document.getElementById('dropoutDate').value = kstToday();
         document.getElementById('dropoutReason').value = '';
         document.getElementById('dropoutMemo').value = '';
+        syncLeaveModalUi();
         modal.classList.remove('hidden');
+    }
+
+    function openDropoutModal(uid, name) {
+        openLeaveModal(uid, name, 'dropout', 0, false);
     }
 
     function closeDropoutModal() {
         var modal = document.getElementById('dropoutModal');
         if (modal) modal.classList.add('hidden');
         dropoutUserId = null;
+        leaveModalTargetName = '';
+        leaveModalAttendanceCount = 0;
+        leaveModalAlreadyDropped = false;
     }
 
     function submitDropout() {
         if (!dropoutUserId || !currentSessionId) return;
-        var reason = document.getElementById('dropoutReason').value;
-        if (!reason) {
-            alert('중도탈락 사유를 선택하세요.');
+        var mode = getSelectedLeaveMode();
+        var btn = document.getElementById('dropoutSubmit');
+
+        if (mode === 'cancel') {
+            var confirmMsg = leaveModalAttendanceCount > 0
+                ? ('정말로 [' + (leaveModalTargetName || '수강생') + ']의 등록을 취소하시겠습니까?\n\n출결 기록 ' + leaveModalAttendanceCount + '건을 포함해 이 회차의 모든 수강 자료가 영구 삭제되며 복구할 수 없습니다.')
+                : ('정말로 [' + (leaveModalTargetName || '수강생') + ']의 등록을 취소하시겠습니까?\n\n해당 회차의 모든 수강 자료가 삭제되어 출석부 등에 남지 않습니다.');
+            if (!confirm(confirmMsg)) return;
+            if (btn) btn.disabled = true;
+            fetch('/api/course-sessions/' + currentSessionId + '/enrollments/' + dropoutUserId + '?force=1', {
+                method: 'DELETE',
+                headers: headers(),
+                body: JSON.stringify({ force: true })
+            }).then(function (r) { return r.json(); }).then(function (res) {
+                if (btn) btn.disabled = false;
+                if (res.success) {
+                    closeDropoutModal();
+                    loadEnrolled();
+                } else {
+                    alert(res.error || '등록 취소 실패');
+                }
+            }).catch(function () {
+                if (btn) btn.disabled = false;
+                alert('오류가 발생했습니다.');
+            });
             return;
         }
-        var btn = document.getElementById('dropoutSubmit');
-        btn.disabled = true;
+
+        var reason = document.getElementById('dropoutReason').value;
+        if (!reason) {
+            alert('중도포기 사유를 선택하세요.');
+            return;
+        }
+        if (btn) btn.disabled = true;
         fetch('/api/course-sessions/' + currentSessionId + '/enrollments/' + dropoutUserId + '/dropout', {
             method: 'POST',
             headers: headers(),
@@ -197,15 +323,15 @@
                 memo: document.getElementById('dropoutMemo').value
             })
         }).then(function (r) { return r.json(); }).then(function (res) {
-            btn.disabled = false;
+            if (btn) btn.disabled = false;
             if (res.success) {
                 closeDropoutModal();
                 loadEnrolled();
             } else {
-                alert(res.error || '중도탈락 처리 실패');
+                alert(res.error || '중도포기 처리 실패');
             }
         }).catch(function () {
-            btn.disabled = false;
+            if (btn) btn.disabled = false;
             alert('오류가 발생했습니다.');
         });
     }
@@ -422,6 +548,24 @@
         if (dropCancel) dropCancel.addEventListener('click', closeDropoutModal);
         var dropSubmit = document.getElementById('dropoutSubmit');
         if (dropSubmit) dropSubmit.addEventListener('click', submitDropout);
+
+        var radioDropout = document.getElementById('leaveActionDropout');
+        var radioCancel = document.getElementById('leaveActionCancel');
+        if (radioDropout) radioDropout.addEventListener('change', syncLeaveModalUi);
+        if (radioCancel) radioCancel.addEventListener('change', syncLeaveModalUi);
+
+        var modalBackdrop = document.getElementById('dropoutModal');
+        if (modalBackdrop) {
+            modalBackdrop.addEventListener('click', function (e) {
+                if (e.target === modalBackdrop) closeDropoutModal();
+            });
+        }
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                var modal = document.getElementById('dropoutModal');
+                if (modal && !modal.classList.contains('hidden')) closeDropoutModal();
+            }
+        });
 
         var searchInput = document.getElementById('enrollStudentSearch');
         if (searchInput) {
