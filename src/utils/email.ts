@@ -16,7 +16,7 @@ async function sendHtmlEmail(
     console.warn('[email] RESEND_API_KEY 없음 — 발송 불가');
     return { ok: false, error: '이메일 API 키(RESEND_API_KEY)가 설정되지 않았습니다.', simulated: true };
   }
-  const fromAddr = env.MAIL_FROM || '와우쓰리디 홍대센터 <noreply@wow3dp.co.kr>';
+  const fromAddr = env.MAIL_FROM || '와우쓰리디 홍대센터 <noreply@3dcookiehd.com>';
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
