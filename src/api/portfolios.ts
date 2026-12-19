@@ -3,6 +3,11 @@ import type { Bindings, JWTPayload } from '../types';
 import { authMiddleware, requireAdmin } from '../middleware/auth';
 import { verifyToken } from '../utils/jwt';
 import { importRemoteImageFromUrl, isBlockedRemoteHost } from './upload';
+import {
+    extractFirstImageUrl,
+    normalizeRelativeUploadSrcsInHtml,
+    normalizeSiteImageUrl,
+} from '../utils/media';
 
 const app = new Hono<{ Bindings: Bindings; Variables: { user: JWTPayload } }>();
 
@@ -42,12 +47,9 @@ function stripHtml(html: string): string {
         .trim();
 }
 
-// 콘텐츠에서 첫 번째 이미지 URL 추출
+// 콘텐츠에서 첫 번째 이미지 URL 추출 (상대경로 자동 정규화)
 function extractFirstImage(content: string): string {
-    if (!content) return '';
-    const imgRegex = /<img[^>]+src=["']([^"']+)["'][^>]*>/i;
-    const match = content.match(imgRegex);
-    return match ? match[1] : '';
+    return extractFirstImageUrl(content);
 }
 
 function extractVideos(content: string): string[] {
@@ -178,11 +180,8 @@ app.get('/', async (c) => {
         const { results } = await stmt.all();
 
         const data = (results || []).map((p: any) => {
-            // thumbnail_url이 없으면 description(HTML)에서 추출
-            let thumb = p.thumbnail_url;
-            if (!thumb && p.description) {
-                thumb = extractFirstImage(p.description);
-            }
+            // thumbnail_url이 없거나 상대경로이면 정규화·description(HTML)에서 자동 추출
+            const thumb = normalizeSiteImageUrl(p.thumbnail_url) || extractFirstImage(p.description || '') || '';
             const st = normalizePortfolioStatus(p.status);
             const descriptionPlain = stripHtml(String(p.description || ''));
             const videos = extractVideos(p.description || '');
@@ -396,10 +395,7 @@ app.get('/:id', async (c) => {
             return c.json({ success: false, error: '포트폴리오를 찾을 수 없습니다' }, 404);
         }
 
-        let thumb = post.thumbnail_url;
-        if (!thumb && post.description) {
-            thumb = extractFirstImage(post.description);
-        }
+        const thumb = normalizeSiteImageUrl(post.thumbnail_url) || extractFirstImage(post.description || '') || '';
         
         const videos = extractVideos(post.description || '');
 
@@ -432,6 +428,8 @@ app.post('/', authMiddleware, async (c) => {
         if (!title) return c.json({ success: false, error: '제목은 필수입니다' }, 400);
 
         const st = normalizePortfolioStatus(status);
+        const normalizedDesc = description ? normalizeRelativeUploadSrcsInHtml(String(description)) : null;
+        const resolvedThumb = normalizeSiteImageUrl(thumbnail_url) || extractFirstImageUrl(normalizedDesc) || null;
 
         const result = await DB.prepare(`
             INSERT INTO student_portfolios (
@@ -443,8 +441,8 @@ app.post('/', authMiddleware, async (c) => {
             student_id || user.userId,
             course_id || null,
             title,
-            description || null,
-            thumbnail_url || null,
+            normalizedDesc,
+            resolvedThumb,
             content_url || null,
             category || 'other',
             is_featured ? 1 : 0,
@@ -470,6 +468,11 @@ app.put('/:id', authMiddleware, async (c) => {
         const { title, description, course_id, student_id, category, content_url, thumbnail_url, is_featured, teacher_feedback, status, created_at } = body;
 
         const st = normalizePortfolioStatus(status);
+        const normalizedDesc =
+            description !== undefined && description !== null
+                ? normalizeRelativeUploadSrcsInHtml(String(description))
+                : description;
+        const resolvedThumb = normalizeSiteImageUrl(thumbnail_url) || extractFirstImageUrl(normalizedDesc) || null;
 
         await DB.prepare(`
             UPDATE student_portfolios 
@@ -480,8 +483,8 @@ app.put('/:id', authMiddleware, async (c) => {
                 updated_at=datetime('now')
             WHERE id=?
         `).bind(
-            title, description, course_id || null, student_id, category,
-            content_url, thumbnail_url, is_featured ? 1 : 0, teacher_feedback,
+            title, normalizedDesc, course_id || null, student_id, category,
+            content_url, resolvedThumb, is_featured ? 1 : 0, teacher_feedback,
             st,
             created_at || null,
             id

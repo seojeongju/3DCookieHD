@@ -125,10 +125,19 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
                     </section>
 
                     <section class="bg-white rounded-[2rem] border border-slate-200/70 shadow-sm overflow-hidden">
-                        <div class="px-6 py-5 border-b border-slate-100">
-                            <h2 class="text-base font-black text-slate-900">이미지 누락 회차 · 보강 필요 포트폴리오</h2>
-                            <p class="text-xs text-slate-500 mt-0.5">대표 이미지가 없는 회차와 설명/썸네일이 부족한 포트폴리오입니다.</p>
+                        <div class="px-6 py-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h2 class="text-base font-black text-slate-900">이미지 누락 회차 · 보강 필요 포트폴리오</h2>
+                                    <span id="thumbAuditBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">점검 중</span>
+                                </div>
+                                <p class="text-xs text-slate-500 mt-0.5">썸네일 누락·상대경로는 본문 첫 이미지로 자동 보정할 수 있으며, 설명 0자 항목은 삭제 대신 텍스트 보강을 권장합니다.</p>
+                            </div>
+                            <button type="button" id="btnBackfillThumbnails" onclick="runThumbnailBackfill()" class="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition inline-flex items-center gap-1.5">
+                                <i class="fas fa-wand-magic-sparkles"></i> 썸네일 자동 보정
+                            </button>
                         </div>
+                        <div id="backfillResultBox" class="hidden mx-5 mt-3 rounded-xl border px-3.5 py-2.5 text-xs"></div>
                         <div class="overflow-x-auto max-h-80 overflow-y-auto">
                             <table class="w-full text-left border-collapse text-xs">
                                 <thead class="bg-slate-50 text-slate-500 font-bold sticky top-0">
@@ -329,7 +338,41 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
             }
 
             var mediaBody = document.getElementById('auditMediaBody');
+            var thumbBadge = document.getElementById('thumbAuditBadge');
+            var counts = audit.counts || {};
+            var missingList = audit.portfoliosMissingThumb || [];
+            var autoFixCount = Number(counts.portfoliosAutoFixable || 0);
+            var relHtmlCount = Number(counts.portfoliosRelHtml || 0);
+            var missingThumbCount = Number(counts.portfoliosMissingThumb != null ? counts.portfoliosMissingThumb : missingList.length);
+            if (thumbBadge) {
+                if (autoFixCount > 0 || relHtmlCount > 0) {
+                    thumbBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
+                    var badgeParts = [];
+                    if (autoFixCount > 0) badgeParts.push('자동 보정 가능 ' + autoFixCount + '건');
+                    if (relHtmlCount > 0) badgeParts.push('상대경로 HTML ' + relHtmlCount + '건');
+                    thumbBadge.textContent = badgeParts.join(' · ');
+                } else if (missingThumbCount > 0) {
+                    thumbBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700';
+                    thumbBadge.textContent = '썸네일 누락 ' + missingThumbCount + '건';
+                } else {
+                    thumbBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700';
+                    thumbBadge.textContent = '썸네일 모두 정상';
+                }
+            }
+
             var mediaRows = [];
+            missingList.forEach(function(p) {
+                var badgeCls = p.canAutoFix
+                    ? 'text-amber-700 bg-amber-50 border border-amber-200'
+                    : 'text-rose-700 bg-rose-50 border border-rose-200';
+                var label = p.canAutoFix ? '썸네일 누락 · 자동보정 가능' : '썸네일 누락';
+                mediaRows.push('<tr class="bg-amber-50/30">'
+                    + '<td class="px-5 py-3"><span class="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">포트폴리오</span></td>'
+                    + '<td class="px-4 py-3 font-bold text-slate-800 max-w-[200px] truncate">' + escText(p.title) + '</td>'
+                    + '<td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ' + badgeCls + '">' + escText(label) + '</span></td>'
+                    + '<td class="px-4 py-3"><a href="/admin/portfolio-gallery" class="text-indigo-600 font-bold hover:underline">관리</a></td>'
+                    + '</tr>');
+            });
             (audit.sessionsMissingImage || []).forEach(function(s) {
                 mediaRows.push('<tr>'
                     + '<td class="px-5 py-3"><span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold">회차</span></td>'
@@ -339,11 +382,11 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
                     + '</tr>');
             });
             (audit.portfoliosWeakDesc || []).forEach(function(p) {
-                var reason = !p.hasThumb ? '썸네일 없음' : '설명 ' + (p.descLength || 0) + '자';
+                var reason = !p.hasThumb ? '썸네일 없음' : '설명 보강 (' + (p.descLength || 0) + '자)';
                 mediaRows.push('<tr>'
                     + '<td class="px-5 py-3"><span class="px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-bold">포트폴리오</span></td>'
                     + '<td class="px-4 py-3 font-bold text-slate-800 max-w-[200px] truncate">' + escText(p.title) + '</td>'
-                    + '<td class="px-4 py-3 text-amber-600 font-bold">' + escText(reason) + '</td>'
+                    + '<td class="px-4 py-3 text-slate-600 font-bold">' + escText(reason) + '</td>'
                     + '<td class="px-4 py-3"><a href="/admin/portfolio-gallery" class="text-indigo-600 font-bold hover:underline">관리</a></td>'
                     + '</tr>');
             });
@@ -351,6 +394,53 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
                 mediaBody.innerHTML = mediaRows.length
                     ? mediaRows.join('')
                     : '<tr><td colspan="4" class="px-5 py-6 text-center text-emerald-600 font-bold">누락 항목이 없습니다.</td></tr>';
+            }
+        }
+
+        async function runThumbnailBackfill() {
+            var btn = document.getElementById('btnBackfillThumbnails');
+            var box = document.getElementById('backfillResultBox');
+            if (btn) {
+                btn.disabled = true;
+                btn.classList.add('opacity-60', 'cursor-not-allowed');
+            }
+            if (box) {
+                box.className = 'mx-5 mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700';
+                box.textContent = '본문 이미지에서 대표 썸네일 추출 및 상대경로 정규화 중...';
+            }
+            try {
+                var res = await fetch('/api/admin/seo/backfill-thumbnails', {
+                    method: 'POST',
+                    headers: getAuthHeaders(),
+                });
+                var json = await res.json();
+                if (!json.success || !json.data) {
+                    if (box) {
+                        box.className = 'mx-5 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 font-bold';
+                        box.textContent = '보정 실패: ' + (json.error || res.status);
+                    }
+                    return;
+                }
+                var r = json.data;
+                if (box) {
+                    var totalFixed = (r.updatedPortfolioThumbnails || 0) + (r.normalizedPortfolioHtml || 0) + (r.updatedSessionImages || 0);
+                    box.className = totalFixed > 0
+                        ? 'mx-5 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800'
+                        : 'mx-5 mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700';
+                    box.innerHTML = '<div class="font-black">보정 완료 · 포트폴리오 썸네일 ' + escText(r.updatedPortfolioThumbnails || 0) + '건 / HTML 상대경로 정규화 ' + escText(r.normalizedPortfolioHtml || 0) + '건 / 회차 이미지 ' + escText(r.updatedSessionImages || 0) + '건</div>'
+                        + (r.skippedNoImage > 0 ? '<div class="mt-0.5 text-amber-700">본문 이미지도 없어 건너뛴 항목: ' + escText(r.skippedNoImage) + '건</div>' : '');
+                }
+                loadSeoOverview();
+            } catch (e) {
+                if (box) {
+                    box.className = 'mx-5 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 font-bold';
+                    box.textContent = '요청 오류: ' + (e && e.message ? e.message : e);
+                }
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.classList.remove('opacity-60', 'cursor-not-allowed');
+                }
             }
         }
 

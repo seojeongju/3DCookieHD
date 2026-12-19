@@ -8,6 +8,11 @@ import { Hono } from 'hono';
 import type { Bindings, Variables } from '../types';
 import { authMiddleware, requireAdmin } from '../middleware/auth';
 import { resolveIndexNowKey, submitIndexNow } from '../utils/indexnow';
+import {
+    extractFirstImageUrl,
+    normalizeRelativeUploadSrcsInHtml,
+    normalizeSiteImageUrl,
+} from '../utils/media';
 import { PUBLIC_PATHS, SITE_ORIGIN, toPlainMeta } from '../utils/seo';
 import { sqlWhereEffectiveActive, sqlOrderHomeCourses } from '../utils/course_session_status';
 
@@ -91,7 +96,7 @@ seoAdmin.get('/overview', async (c) => {
             FROM student_portfolios
             WHERE status IS NULL OR status = 'published'
             ORDER BY id DESC
-            LIMIT 200
+            LIMIT 500
         `).all<any>(),
         loadSeoSettingsMap(DB),
         resolveIndexNowKey(c.env, DB),
@@ -118,18 +123,50 @@ seoAdmin.get('/overview', async (c) => {
         }
     }
 
+    const portfoliosMissingThumb: Array<{
+        id: number;
+        title: string;
+        descLength: number;
+        canAutoFix: boolean;
+        candidateThumb: string;
+    }> = [];
     const portfoliosWeakDesc: Array<{ id: number; title: string; descLength: number; hasThumb: boolean }> = [];
+    let portfoliosAutoFixable = 0;
+    let portfoliosRelHtml = 0;
+    let portfoliosWeakDescCount = 0;
     if (portfoliosList.status === 'fulfilled') {
         for (const p of portfoliosList.value.results || []) {
-            const descLength = toPlainMeta(String(p.description || ''), 500).length;
-            const hasThumb = Boolean(String(p.thumbnail_url || '').trim());
-            if ((descLength < 40 || !hasThumb) && portfoliosWeakDesc.length < 20) {
-                portfoliosWeakDesc.push({
+            const rawThumb = String(p.thumbnail_url || '').trim();
+            const isRelThumb = /^(?:\.\.\/|\.\/)+/.test(rawThumb);
+            const descHtml = String(p.description || '');
+            const descLength = toPlainMeta(descHtml, 500).length;
+            const title = String(p.title || `포트폴리오 #${p.id}`).trim();
+            if (/\bsrc\s*=\s*["']?(?:\.\.\/|\.\/)+api\/upload\//i.test(descHtml)) {
+                portfoliosRelHtml++;
+            }
+            if (!rawThumb || isRelThumb) {
+                const candidateThumb = isRelThumb
+                    ? normalizeSiteImageUrl(rawThumb)
+                    : extractFirstImageUrl(descHtml);
+                const canAutoFix = Boolean(candidateThumb);
+                if (canAutoFix) portfoliosAutoFixable++;
+                portfoliosMissingThumb.push({
                     id: Number(p.id),
-                    title: String(p.title || `포트폴리오 #${p.id}`).trim(),
+                    title,
                     descLength,
-                    hasThumb,
+                    canAutoFix,
+                    candidateThumb,
                 });
+            } else if (descLength < 40) {
+                portfoliosWeakDescCount++;
+                if (portfoliosWeakDesc.length < 20) {
+                    portfoliosWeakDesc.push({
+                        id: Number(p.id),
+                        title,
+                        descLength,
+                        hasThumb: true,
+                    });
+                }
             }
         }
     }
@@ -162,7 +199,15 @@ seoAdmin.get('/overview', async (c) => {
             audit: {
                 sessionsMissingDesc,
                 sessionsMissingImage,
+                portfoliosMissingThumb,
                 portfoliosWeakDesc,
+                counts: {
+                    sessionsMissingImage: sessionsMissingImage.length,
+                    portfoliosMissingThumb: portfoliosMissingThumb.length,
+                    portfoliosAutoFixable,
+                    portfoliosRelHtml,
+                    portfoliosWeakDesc: portfoliosWeakDescCount,
+                },
             },
             settings: {
                 google_site_verification: settings.google_site_verification || '',
@@ -289,6 +334,101 @@ seoAdmin.post('/indexnow', async (c) => {
     } catch (e) {
         console.error('POST /api/admin/seo/indexnow failed:', e);
         return c.json({ success: false, error: 'IndexNow 요청 처리 중 오류가 발생했습니다.' }, 500);
+    }
+});
+
+seoAdmin.post('/backfill-thumbnails', async (c) => {
+    try {
+        const DB = c.env.DB;
+        let scannedPortfolios = 0;
+        let updatedPortfolioThumbnails = 0;
+        let normalizedPortfolioHtml = 0;
+        let updatedSessionImages = 0;
+        let skippedNoImage = 0;
+        const updatedPortfolioIds: number[] = [];
+        const updatedSessionIds: number[] = [];
+
+        const pfRes = await DB.prepare(`
+            SELECT id, thumbnail_url, description
+            FROM student_portfolios
+            WHERE thumbnail_url IS NULL
+               OR TRIM(thumbnail_url) = ''
+               OR thumbnail_url LIKE '..%'
+               OR thumbnail_url LIKE './%'
+               OR description LIKE '%../api/upload/%'
+               OR description LIKE '%./api/upload/%'
+            ORDER BY id ASC
+        `).all<{ id: number; thumbnail_url?: string | null; description?: string | null }>();
+
+        const pfRows = pfRes.results || [];
+        scannedPortfolios = pfRows.length;
+
+        for (const row of pfRows) {
+            const origThumb = String(row.thumbnail_url || '').trim();
+            const origDesc = String(row.description || '');
+            const nextDesc = normalizeRelativeUploadSrcsInHtml(origDesc);
+            const nextThumb = normalizeSiteImageUrl(origThumb) || extractFirstImageUrl(nextDesc) || '';
+
+            const thumbChanged = Boolean(nextThumb) && nextThumb !== origThumb;
+            const htmlChanged = nextDesc !== origDesc;
+
+            if (!nextThumb && !origThumb) {
+                skippedNoImage++;
+            }
+
+            if (thumbChanged || htmlChanged) {
+                await DB.prepare(`
+                    UPDATE student_portfolios
+                    SET thumbnail_url = ?, description = ?, updated_at = datetime('now')
+                    WHERE id = ?
+                `).bind(
+                    nextThumb || row.thumbnail_url || null,
+                    htmlChanged ? nextDesc : (row.description ?? null),
+                    row.id,
+                ).run();
+
+                if (thumbChanged) updatedPortfolioThumbnails++;
+                if (htmlChanged) normalizedPortfolioHtml++;
+                updatedPortfolioIds.push(Number(row.id));
+            }
+        }
+
+        const sessRes = await DB.prepare(`
+            SELECT id, course_detail_description
+            FROM course_sessions
+            WHERE (main_slide_image_url IS NULL OR TRIM(main_slide_image_url) = '')
+              AND (course_list_image_url IS NULL OR TRIM(course_list_image_url) = '')
+              AND course_detail_description LIKE '%<img%'
+            ORDER BY id ASC
+        `).all<{ id: number; course_detail_description?: string | null }>();
+
+        for (const row of sessRes.results || []) {
+            const candidate = extractFirstImageUrl(row.course_detail_description || '');
+            if (!candidate) continue;
+            await DB.prepare(`
+                UPDATE course_sessions
+                SET course_list_image_url = ?
+                WHERE id = ?
+            `).bind(candidate, row.id).run();
+            updatedSessionImages++;
+            updatedSessionIds.push(Number(row.id));
+        }
+
+        return c.json({
+            success: true,
+            data: {
+                scannedPortfolios,
+                updatedPortfolioThumbnails,
+                normalizedPortfolioHtml,
+                updatedSessionImages,
+                skippedNoImage,
+                updatedPortfolioIds,
+                updatedSessionIds,
+            },
+        });
+    } catch (e) {
+        console.error('POST /api/admin/seo/backfill-thumbnails failed:', e);
+        return c.json({ success: false, error: '썸네일 자동 보정 중 오류가 발생했습니다.' }, 500);
     }
 });
 

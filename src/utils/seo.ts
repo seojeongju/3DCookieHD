@@ -3,6 +3,8 @@
  * 외부 도메인 연동 시 검색 노출 및 SNS 공유 미리보기용
  */
 
+import { extractFirstImageUrl, normalizeSiteImageUrl } from './media';
+
 export const SITE_ORIGIN = 'https://3dcookiehd.com';
 export const SITE_NAME = '와우쓰리디홍대센터';
 export const PRIMARY_EMAIL = '3dcookiehd@naver.com';
@@ -850,18 +852,19 @@ export async function seoOptionsForPortfolio(db: D1Database, id: number): Promis
             ].filter(Boolean).join('. '),
             170,
         );
+        const resolvedThumb = normalizeSiteImageUrl(row.thumbnail_url) || extractFirstImageUrl(row.description) || '';
         return {
             title,
             description,
             keywords: `${work}, 3D프린팅 포트폴리오, 3D모델링 작품, ${author}, 와우쓰리디`,
-            image: row.thumbnail_url || DEFAULT_OG_IMAGE,
+            image: resolvedThumb || DEFAULT_OG_IMAGE,
             path: `/portfolios/${id}`,
             ogType: 'article',
             extraJsonLd: [buildPortfolioJsonLd(SITE_ORIGIN, {
                 id: row.id,
                 title: work,
                 description: excerpt || description,
-                thumbnail_url: row.thumbnail_url,
+                thumbnail_url: resolvedThumb || null,
                 student_name: author,
                 course_title: course || null,
                 category: category || null,
