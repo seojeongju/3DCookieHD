@@ -464,10 +464,13 @@ async function loadLlmsLiveData(DB: D1Database | undefined): Promise<LlmsLiveDat
 
     try {
         const fq = await DB.prepare("SELECT title, content FROM posts WHERE category = 'faq' AND status = 'published' ORDER BY pinned DESC, created_at DESC LIMIT 20").all<{ title?: string; content?: string }>();
+        const seenFaqs = new Set<string>();
         for (const row of fq.results || []) {
             const q = htmlToPlainText(row.title);
             const a = htmlToPlainText(row.content);
-            if (q && a && !a.startsWith('[R2:')) {
+            const key = faqQuestionKey(q);
+            if (q && a && !a.startsWith('[R2:') && !seenFaqs.has(key)) {
+                seenFaqs.add(key);
                 faqs.push({ q, a });
             }
         }
@@ -551,14 +554,6 @@ app.get('/robots.txt', async (c) => {
         'Disallow: /login',
         'Disallow: /register',
         'Disallow: /reset-password',
-        'Disallow: /*?*',
-        'Allow: /*?utm_source=',
-        'Allow: /*?utm_medium=',
-        'Allow: /*?utm_campaign=',
-        'Allow: /*?utm_term=',
-        'Allow: /*?utm_content=',
-        'Allow: /*?gclid=',
-        'Allow: /*?fbclid=',
         '',
     ];
     if (allowAiTrain) {
@@ -844,8 +839,9 @@ app.get('/sitemap.xml', async (c) => {
                 SELECT id, COALESCE(updated_at, created_at) AS lastmod
                 FROM courses
                 WHERE status = 'active'
+                  AND (end_date IS NULL OR TRIM(end_date) = '' OR substr(end_date, 1, 10) >= ?)
                 ORDER BY id
-            `).all<{ id: number; lastmod?: string }>();
+            `).bind(todayKst).all<{ id: number; lastmod?: string }>();
             for (const row of courses.results || []) {
                 entries.push({
                     path: `/courses/${row.id}`,
@@ -1011,6 +1007,10 @@ function htmlToPlainText(value: unknown): string {
         .replace(/[ \t]+/g, ' ')
         .replace(/\n\s*\n+/g, '\n')
         .trim();
+}
+
+function faqQuestionKey(question: string): string {
+    return question.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 }
 
 // ============================================
@@ -1518,6 +1518,7 @@ app.get('/courses/:id', async (c) => {
 app.get('/course-sessions', async (c) => {
     // 검색엔진·AI 크롤러가 JS 없이도 과정 목록을 읽을 수 있도록 첫 페이지를 서버에서 렌더링한다
     let rows: PublicSessionCard[] = [];
+    const todayKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     try {
         if (c.env.DB) {
             const result = await c.env.DB.prepare(`
@@ -1556,9 +1557,10 @@ app.get('/course-sessions', async (c) => {
                         COALESCE(NULLIF(TRIM(thumbnail_url), ''), '/static/course_placeholder.svg') as image_url
                     FROM courses
                     WHERE status = 'active'
+                      AND (end_date IS NULL OR TRIM(end_date) = '' OR substr(end_date, 1, 10) >= ?)
                     ORDER BY id DESC
                     LIMIT 50
-                `).all();
+                `).bind(todayKst).all();
                 const generalRows = (generalRes.results || []) as PublicSessionCard[];
                 rows = [...rows, ...generalRows];
             } catch { /* ignore general fallback */ }
@@ -1826,7 +1828,7 @@ app.get('/faq', async (c) => {
             title: htmlToPlainText(row.title),
             answer: htmlToPlainText(row.content),
         }))]) {
-            const key = item.title.replace(/\s+/g, '');
+            const key = faqQuestionKey(item.title);
             if (!item.title || !item.answer || item.answer.startsWith('[R2:') || seen.has(key)) continue;
             seen.add(key);
             items.push(item);

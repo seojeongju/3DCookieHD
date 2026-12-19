@@ -447,7 +447,7 @@ function getJsonLd(
     return `<script type="application/ld+json">${JSON.stringify({
         '@context': 'https://schema.org',
         '@graph': graph,
-    })}</script>`;
+    }).replace(/</g, '\\u003c')}</script>`;
 }
 
 export function inferCampusLabel(location?: string | null): string {
@@ -699,6 +699,8 @@ export async function seoOptionsForSession(
             if (!row) return null;
             const name = (row.title || `일반과정 ${id}`).trim();
             const dates = [String(row.start_date || '').slice(0, 10), String(row.end_date || '').slice(0, 10)].filter(Boolean).join('~');
+            const isActive = String(row.status || '').toLowerCase() === 'active';
+            const endDate = String(row.end_date || '').slice(0, 10);
             const title = `${name}${dates ? ` (${dates})` : ''} #${id} | 3D프린팅 교육`;
             const description = toPlainMeta(
                 row.description || `${name} 3D프린팅 일반 교육 과정입니다.${dates ? ` 교육기간 ${dates}.` : ''} 과정번호 ${id}. 와우쓰리디에서 일정을 확인하세요.`,
@@ -710,6 +712,7 @@ export async function seoOptionsForSession(
                 keywords: `${name}, 3D프린팅 교육, 와우쓰리디`,
                 image: row.thumbnail_url || DEFAULT_OG_IMAGE,
                 path: `/courses/${id}`,
+                noindex: !isActive || (Boolean(endDate) && endDate < kstTodayStr()),
                 speakableSelectors: ['.aeo-direct-answer', 'h1'],
                 extraJsonLd: [buildCourseJsonLd(SITE_ORIGIN, {
                     id: row.id,
@@ -718,7 +721,7 @@ export async function seoOptionsForSession(
                     training_end_date: row.end_date,
                     total_hours: row.duration_hours,
                     category_name: row.category,
-                    status: row.status === 'active' ? 'recruiting' : 'completed',
+                    status: isActive ? 'recruiting' : 'completed',
                     description,
                     pathPrefix: 'general',
                 })],
@@ -788,7 +791,7 @@ export async function seoOptionsForSession(
         const dates = [String(row.training_start_date || '').slice(0, 10), String(row.training_end_date || '').slice(0, 10)].filter(Boolean).join('~');
         const isCraftsman = /기능사|운용기능사|국가자격/.test(sessionLabel);
         const shortTitle = sessionLabel.length > 44 ? sessionLabel.slice(0, 44).trim() : sessionLabel;
-        const title = `${shortTitle} | 와우쓰리디${campus}`;
+        const title = shortTitle;
         const description = toPlainMeta(
             isCraftsman
                 ? `${campus}센터 ${sessionLabel}.${dates ? ` 교육기간 ${dates},` : ''} 과정번호 ${id}. 3D프린터운용기능사 실기 대비 과정으로 내일배움카드 적용 여부는 상담 시 안내합니다.`
