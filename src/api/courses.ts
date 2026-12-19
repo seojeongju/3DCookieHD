@@ -1049,7 +1049,7 @@ courses.get('/:id/grades', authMiddleware, requireStaff, async (c) => {
         SELECT u.id, u.name, u.email, u.phone
         FROM course_session_enrollments e
         JOIN users u ON e.user_id = u.id
-        WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled')
+        WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled', 'completed')
         ORDER BY u.name ASC
       `).bind(resolvedSessionId).all();
       students = studentsRows || [];
@@ -1059,7 +1059,7 @@ courses.get('/:id/grades', authMiddleware, requireStaff, async (c) => {
         SELECT u.id, u.name, u.email, u.phone
         FROM enrollments e
         JOIN users u ON e.user_id = u.id
-        WHERE e.course_id = ? AND e.status = 'approved'
+        WHERE e.course_id = ? AND e.status IN ('approved', 'completed')
         ORDER BY u.name ASC
       `).bind(idNum).all();
       students = studentsRows || [];
@@ -1105,13 +1105,12 @@ courses.get('/:id/grades', authMiddleware, requireStaff, async (c) => {
       }
     };
 
-    // A. NCS 본평가 (ncs_evaluation_plans + ncs_evaluation_results)
-    const ncsCourseIds = Array.from(
-      new Set(
-        [lmsCourseId, resolvedSessionId]
-          .filter((v): v is number => v != null && Number.isFinite(v) && v > 0)
-      )
-    );
+    // A. NCS 본평가 (ncs_evaluation_plans.course_id 는 항상 lms_course_id — session_id 혼입 시 타 과정과 PK 충돌 방지)
+    const ncsCourseIds = lmsCourseId != null && Number.isFinite(lmsCourseId) && lmsCourseId > 0
+      ? [lmsCourseId]
+      : (resolvedSessionId != null && Number.isFinite(resolvedSessionId) && resolvedSessionId > 0
+          ? [resolvedSessionId]
+          : []);
     if (ncsCourseIds.length > 0) {
       try {
         const ph = ncsCourseIds.map(() => '?').join(',');

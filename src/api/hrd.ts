@@ -3883,22 +3883,20 @@ app.get('/grades/summary', authMiddleware, async (c) => {
                 let studentCount = 0, testedCount = 0, avgScore = 0, maxScore = 0;
                 try {
                     const eStat: any = await c.env.DB.prepare(
-                        'SELECT COUNT(*) as student_count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled")'
+                        'SELECT COUNT(*) as student_count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled", "completed")'
                     ).bind(session.id).first();
                     studentCount = eStat?.student_count ?? 0;
                 } catch (_) { }
-                // NCS 본평가 결과 우선 집계 (score IS NOT NULL), 없으면 사전평가/시험(exam_submissions) 집계
-                const ncsIds = Array.from(new Set([courseId, Number(session.id)].filter((v): v is number => v != null && Number.isFinite(v) && v > 0)));
+                // NCS 본평가 결과 우선 집계 (p.course_id 는 lms_course_id 만 매칭하여 타 과정 PK 충돌 방지)
                 let hasNcsStats = false;
-                if (ncsIds.length > 0) {
+                if (courseId != null && Number.isFinite(courseId) && courseId > 0) {
                     try {
-                        const ph = ncsIds.map(() => '?').join(',');
                         const ncsStats: any = await c.env.DB.prepare(`
                             SELECT AVG(r.score) as avg_score, MAX(r.score) as max_score, COUNT(DISTINCT r.student_id) as tested_count
                             FROM ncs_evaluation_results r
                             JOIN ncs_evaluation_plans p ON p.id = r.plan_id
-                            WHERE p.course_id IN (${ph}) AND r.score IS NOT NULL
-                        `).bind(...ncsIds).first();
+                            WHERE p.course_id = ? AND r.score IS NOT NULL
+                        `).bind(courseId).first();
                         const cnt = Number(ncsStats?.tested_count ?? 0);
                         if (cnt > 0) {
                             testedCount = cnt;
