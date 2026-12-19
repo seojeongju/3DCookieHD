@@ -193,6 +193,7 @@ import {
     toPlainMeta,
 } from './utils/seo';
 import { resolveIndexNowKey } from './utils/indexnow';
+import { normalizeSiteImageUrl } from './utils/media';
 import { resolveLegacyHrdLmsRedirect } from './utils/lmsEntryUrl';
 import { publicNotFoundHtml } from './views/not_found';
 import { postDetailHtml } from './views/post_detail';
@@ -544,6 +545,7 @@ app.get('/robots.txt', async (c) => {
         'Disallow: /teacher',
         'Disallow: /student',
         'Disallow: /api/',
+        'Allow: /api/upload/files/',
         'Disallow: /login',
         'Disallow: /register',
         'Disallow: /reset-password',
@@ -580,6 +582,7 @@ app.get('/robots.txt', async (c) => {
             'Disallow: /teacher',
             'Disallow: /student',
             'Disallow: /api/',
+            'Allow: /api/upload/files/',
             'Disallow: /login',
             'Disallow: /register',
             'Disallow: /reset-password',
@@ -612,6 +615,7 @@ app.get('/robots.txt', async (c) => {
             'Disallow: /teacher',
             'Disallow: /student',
             'Disallow: /api/',
+            'Allow: /api/upload/files/',
             'Disallow: /login',
             'Disallow: /register',
             'Disallow: /reset-password',
@@ -626,7 +630,7 @@ app.get('/robots.txt', async (c) => {
     return new Response(lines.join('\n'), {
         headers: {
             'Content-Type': 'text/plain; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600'
+            'Cache-Control': 'public, max-age=600'
         }
     });
 });
@@ -917,49 +921,47 @@ function normalizeSitemapDate(value?: string, maxDate?: string): string | undefi
     return date;
 }
 
-// 이미지 사이트맵 (sitemap.xml과 동일 URL 소스, 중복 이미지 제거)
+// 이미지 사이트맵 (최신 Google Image Sitemap 규격 — 폐지된 image:title 제외, 경로 정규화)
 app.get('/sitemap-images.xml', async (c) => {
     const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
     const todayKst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const seenImages = new Set<string>();
-    const items: Array<{ loc: string; image: string; title: string }> = [];
-    const pushItem = (loc: string, image: string, title: string) => {
+    const items: Array<{ loc: string; image: string }> = [];
+    const resolveImageAbs = (rawImg?: string | null): string => {
+        const norm = normalizeSiteImageUrl(rawImg);
+        if (!norm) return '';
+        return /^https?:\/\//i.test(norm) ? norm : `${origin}${norm}`;
+    };
+    const pushItem = (loc: string, rawImage: string) => {
+        const image = resolveImageAbs(rawImage);
         if (!image || seenImages.has(image)) return;
         seenImages.add(image);
-        items.push({ loc, image, title });
+        items.push({ loc, image });
     };
-    pushItem(`${origin}/`, `${origin}/static/hero1.jpg`, '와우쓰리디홍대센터 3D프린팅 교육');
-    pushItem(`${origin}/guides/national-support`, `${origin}/static/og/guide-national-support.jpg`, '국비지원·내일배움카드 가이드');
-    pushItem(`${origin}/guides/craftsman-license`, `${origin}/static/og/guide-craftsman-license.jpg`, '3D프린터 국가자격증 가이드');
-    pushItem(`${origin}/guides/3d-printing`, `${origin}/static/og/learn-3d-printing.jpg`, '3D프린팅 기초 가이드');
-    pushItem(`${origin}/guides/ai-3d-modeling`, `${origin}/static/og/learn-process.jpg`, 'AI 3D모델링·3D프린팅 실무 가이드');
-    pushItem(`${origin}/guides/arduino-smart-product`, `${origin}/static/og/learn-materials.jpg`, '아두이노·3D프린팅 스마트 제품개발 가이드');
+    pushItem(`${origin}/`, '/static/hero1.jpg');
+    pushItem(`${origin}/guides/national-support`, '/static/og/guide-national-support.jpg');
+    pushItem(`${origin}/guides/craftsman-license`, '/static/og/guide-craftsman-license.jpg');
+    pushItem(`${origin}/guides/3d-printing`, '/static/og/learn-3d-printing.jpg');
+    pushItem(`${origin}/guides/ai-3d-modeling`, '/static/og/learn-process.jpg');
+    pushItem(`${origin}/guides/arduino-smart-product`, '/static/og/learn-materials.jpg');
     try {
         if (c.env.DB) {
             const portfolios = await c.env.DB.prepare(`
-                SELECT id, title, thumbnail_url, description
+                SELECT id, thumbnail_url, description
                 FROM student_portfolios
                 WHERE (status IS NULL OR status = 'published')
                   AND thumbnail_url IS NOT NULL AND TRIM(thumbnail_url) <> ''
                 ORDER BY id DESC
                 LIMIT 500
-            `).all<{ id: number; title?: string; thumbnail_url?: string; description?: string }>();
+            `).all<{ id: number; thumbnail_url?: string; description?: string }>();
             for (const row of portfolios.results || []) {
                 if (toPlainMeta(row.description || '', 400).length < 40) continue;
-                const img = String(row.thumbnail_url || '');
-                const image = img.startsWith('http') ? img : `${origin}${img.startsWith('/') ? '' : '/'}${img}`;
-                pushItem(
-                    `${origin}/portfolios/${row.id}`,
-                    image,
-                    toPlainMeta(row.title || `3D프린팅 포트폴리오 ${row.id}`, 120),
-                );
+                pushItem(`${origin}/portfolios/${row.id}`, String(row.thumbnail_url || ''));
             }
             try {
                 const sessions = await c.env.DB.prepare(`
-                    SELECT s.id, COALESCE(s.main_slide_image_url, s.course_list_image_url) AS image_url,
-                           a.name AS course_name
+                    SELECT s.id, COALESCE(s.main_slide_image_url, s.course_list_image_url) AS image_url
                     FROM course_sessions s
-                    LEFT JOIN approved_courses a ON a.id = s.approved_course_id
                     WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
                       AND COALESCE(s.main_slide_image_url, s.course_list_image_url) IS NOT NULL
                       AND TRIM(COALESCE(s.main_slide_image_url, s.course_list_image_url)) <> ''
@@ -967,15 +969,9 @@ app.get('/sitemap-images.xml', async (c) => {
                       AND (s.training_end_date IS NULL OR TRIM(s.training_end_date) = '' OR substr(s.training_end_date, 1, 10) >= ?)
                     ORDER BY s.id DESC
                     LIMIT 200
-                `).bind(todayKst).all<{ id: number; image_url?: string; course_name?: string }>();
+                `).bind(todayKst).all<{ id: number; image_url?: string }>();
                 for (const row of sessions.results || []) {
-                    const img = String(row.image_url || '');
-                    const image = img.startsWith('http') ? img : `${origin}${img.startsWith('/') ? '' : '/'}${img}`;
-                    pushItem(
-                        `${origin}/course-sessions/${row.id}`,
-                        image,
-                        toPlainMeta(row.course_name || `교육과정 ${row.id}`, 120),
-                    );
+                    pushItem(`${origin}/course-sessions/${row.id}`, String(row.image_url || ''));
                 }
             } catch { /* 컬럼 없으면 무시 */ }
         }
@@ -983,19 +979,19 @@ app.get('/sitemap-images.xml', async (c) => {
         console.error('sitemap-images query failed:', e);
     }
     const body = items.map((item) => (
-        `  <url>\n    <loc>${escapeXml(item.loc)}</loc>\n    <image:image>\n      <image:loc>${escapeXml(item.image)}</image:loc>\n      <image:title>${escapeXml(item.title)}</image:title>\n    </image:image>\n  </url>`
+        `  <url>\n    <loc>${escapeXml(item.loc)}</loc>\n    <image:image>\n      <image:loc>${escapeXml(item.image)}</image:loc>\n    </image:image>\n  </url>`
     )).join('\n');
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${body}\n</urlset>`;
     return new Response(xml, {
         headers: {
             'Content-Type': 'application/xml; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
+            'Cache-Control': 'public, max-age=1800',
         },
     });
 });
 
 function escapeXml(s: string): string {
-    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 }
 
 function htmlToPlainText(value: unknown): string {
