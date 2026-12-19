@@ -27,7 +27,7 @@ export async function syncStudentCompletionStatus(DB: D1Like, userIds?: Array<nu
         SELECT cse.user_id
         FROM course_session_enrollments cse
         JOIN course_sessions cs ON cs.id = cse.session_id
-        WHERE cse.status IN ('enrolled', 'approved') AND cs.status <> 'closed'
+        WHERE cse.status IN ('enrolled', 'approved', 'completed') AND cs.status <> 'closed'
         GROUP BY cse.user_id
         HAVING SUM(CASE WHEN ${ENDED_SESSION_SQL} THEN 0 ELSE 1 END) = 0
       )

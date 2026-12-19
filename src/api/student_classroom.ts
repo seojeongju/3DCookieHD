@@ -32,7 +32,7 @@ async function requireEnrollment(c: { env: Bindings; get: (k: 'user') => JWTPayl
          FROM course_session_enrollments cse
          JOIN course_sessions cs ON cs.id = cse.session_id
          LEFT JOIN approved_courses ac ON ac.id = cs.approved_course_id
-         WHERE cse.session_id = ? AND cse.user_id = ? AND cse.status IN ('enrolled', 'approved')`
+         WHERE cse.session_id = ? AND cse.user_id = ? AND cse.status IN ('enrolled', 'approved', 'completed')`
     ).bind(sessionId, user.userId).first()) as EnrollmentRow | null;
 }
 

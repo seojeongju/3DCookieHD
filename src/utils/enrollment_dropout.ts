@@ -40,7 +40,7 @@ export async function recomputeJourneyAfterLeave(DB: D1Database, userId: number)
   const active = await DB.prepare(
     `SELECT COUNT(*) AS n FROM course_session_enrollments cse
      JOIN course_sessions cs ON cs.id = cse.session_id
-     WHERE cse.user_id = ? AND cse.status IN ('enrolled', 'approved') AND cs.status <> 'closed'`,
+     WHERE cse.user_id = ? AND cse.status IN ('enrolled', 'approved', 'completed') AND cs.status <> 'closed'`,
   ).bind(userId).first<{ n: number }>();
   if (Number(active?.n ?? 0) > 0) {
     await syncStudentCompletionStatus(DB, [userId]);

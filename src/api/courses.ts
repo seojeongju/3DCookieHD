@@ -349,7 +349,7 @@ courses.get('/', async (c) => {
         const sessionIds = [...new Set((hrdRows.results as any[]).map((r: any) => r.id))];
         for (const sid of sessionIds) {
           const r = await c.env.DB.prepare(
-            "SELECT COUNT(*) as cnt FROM course_session_enrollments WHERE session_id = ? AND status IN ('approved', 'enrolled')"
+            "SELECT COUNT(*) as cnt FROM course_session_enrollments WHERE session_id = ? AND status IN ('approved', 'enrolled', 'completed')"
           ).bind(sid).first<{ cnt: number }>();
           enrollmentCounts.set(sid, r?.cnt ?? 0);
         }
@@ -677,7 +677,7 @@ courses.get('/:id', async (c) => {
           */
 
           const studentCountResult = await DB.prepare(
-            'SELECT COUNT(*) as count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled")'
+            'SELECT COUNT(*) as count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled", "completed")'
           ).bind(realSessionId).first<{ count: number }>();
 
           return successResponse(c, {
@@ -695,7 +695,12 @@ courses.get('/:id', async (c) => {
             price: 0,
             current_students: studentCountResult?.count || 0,
             max_students: 0,
-            status: session.status || 'active',
+            status: getEffectiveSessionStatus({
+              status: session.status || 'recruiting',
+              training_start_date: session.training_start_date,
+              training_end_date: session.training_end_date,
+              recruitment_status: session.recruitment_status,
+            }),
             daily_hours: dailyHoursResolved
           });
         }
@@ -763,7 +768,7 @@ courses.get('/:id', async (c) => {
           const sessionNameSuffix = session.session_name ? ` - ${session.session_name}` : '';
           const fullTitle = `${courseName} (${sessionNum}회차)${sessionNameSuffix}`;
           const studentCountResult = await c.env.DB.prepare(
-            'SELECT COUNT(*) as count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled")'
+            'SELECT COUNT(*) as count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled", "completed")'
           ).bind(realSessionId).first<{ count: number }>();
           return successResponse(c, {
             ...session,
@@ -780,7 +785,12 @@ courses.get('/:id', async (c) => {
             price: 0,
             current_students: studentCountResult?.count || 0,
             max_students: 0,
-            status: session.status || 'active'
+            status: getEffectiveSessionStatus({
+              status: session.status || 'recruiting',
+              training_start_date: session.training_start_date,
+              training_end_date: session.training_end_date,
+              recruitment_status: session.recruitment_status,
+            })
           });
         }
       }
@@ -1109,8 +1119,8 @@ courses.get('/:id/grades', authMiddleware, requireStaff, async (c) => {
     const ncsCourseIds = lmsCourseId != null && Number.isFinite(lmsCourseId) && lmsCourseId > 0
       ? [lmsCourseId]
       : (resolvedSessionId != null && Number.isFinite(resolvedSessionId) && resolvedSessionId > 0
-          ? [resolvedSessionId]
-          : []);
+        ? [resolvedSessionId]
+        : []);
     if (ncsCourseIds.length > 0) {
       try {
         const ph = ncsCourseIds.map(() => '?').join(',');
@@ -1471,7 +1481,7 @@ courses.get('/:id/attendance', authMiddleware, requireStaff, async (c) => {
         FROM course_session_enrollments e
         JOIN users u ON e.user_id = u.id
         WHERE e.session_id = ?
-          AND (e.status IN ('approved', 'enrolled') OR (e.status = 'dropped' AND e.dropped_at > ?))
+          AND (e.status IN ('approved', 'enrolled', 'completed') OR (e.status = 'dropped' AND e.dropped_at > ?))
       `, [targetSessionId, date]);
 
       // 2. 해당 날짜의 출결 기록 조회 (course_session_enrollments ID 사용)

@@ -15,6 +15,7 @@ import { getCourseSessionTimetableHeaderByLmsCourseId } from '../lib/lmsCourseCo
 import { ensureDedicatedLmsCourseForSession } from '../utils/sessionCourseResolution';
 import { sendClassroomPinEmail } from '../utils/email';
 import { syncStudentCompletionStatus } from '../utils/student_journey_status';
+import { ensureEndedSessionsSynced } from '../utils/session_auto_complete';
 import { DROP_REASONS, recomputeJourneyAfterLeave } from '../utils/enrollment_dropout';
 import { attendanceKindSql } from '../utils/attendance_enrollment';
 import { resolveIndexNowKey, submitIndexNow } from '../utils/indexnow';
@@ -105,7 +106,7 @@ app.get('/me/enrollments', authMiddleware, async (c) => {
         JOIN course_sessions s ON e.session_id = s.id
         JOIN approved_courses a ON s.approved_course_id = a.id
         LEFT JOIN course_categories c ON a.category_id = c.id
-        WHERE e.user_id = ? AND e.status IN ('approved', 'enrolled')
+        WHERE e.user_id = ? AND e.status IN ('approved', 'enrolled', 'completed')
         ORDER BY s.training_start_date DESC
     `).bind(user.userId).all();
 
@@ -435,24 +436,10 @@ app.get('/', authMiddleware, requireRole('admin', 'teacher', 'instructor'), asyn
 app.post('/sync-status', authMiddleware, requireAdmin, async (c) => {
   try {
     const { DB } = c.env;
-    const result = await DB.prepare(`
-      UPDATE course_sessions SET status = CASE
-        WHEN status = 'closed' THEN 'closed'
-        WHEN status = 'completed' THEN 'completed'
-        WHEN status = 'always_open' AND training_end_date IS NOT NULL AND TRIM(COALESCE(training_end_date,'')) <> '' AND date(training_end_date) < date('now', '+9 hours') THEN 'completed'
-        WHEN status = 'always_open' THEN 'always_open'
-        WHEN training_start_date IS NOT NULL AND TRIM(COALESCE(training_start_date,'')) <> '' AND date(training_start_date) > date('now', '+9 hours') THEN 'recruiting'
-        WHEN training_end_date IS NOT NULL AND TRIM(COALESCE(training_end_date,'')) <> '' AND date(training_end_date) < date('now', '+9 hours') THEN 'completed'
-        WHEN (training_start_date IS NULL OR TRIM(COALESCE(training_start_date,'')) = '' OR date(training_start_date) <= date('now', '+9 hours'))
-             AND (training_end_date IS NULL OR TRIM(COALESCE(training_end_date,'')) = '' OR date(training_end_date) >= date('now', '+9 hours')) THEN 'in_progress'
-        ELSE status
-      END
-    `).run();
-    await syncStudentCompletionStatus(DB);
+    await ensureEndedSessionsSynced(DB, { force: true });
     return c.json({
       success: true,
-      message: '회차 상태가 개강일·종료일 기준으로 동기화되었습니다.',
-      meta: { changes: result.meta?.changes ?? 0 },
+      message: '회차 및 수강생 상태가 개강일·종료일 기준으로 동기화되었습니다.',
     });
   } catch (e) {
     console.error('course-sessions sync-status:', e);
@@ -1085,6 +1072,7 @@ app.post('/', authMiddleware, requireAdmin, async (c) => {
 
     // 신규 회차 개설 즉시 1:1 전용 LMS 과정(courses) 발급 및 lms_course_id 확정 연결
     if (row && row.id) {
+      await ensureEndedSessionsSynced(DB, { force: true });
       try {
         const dedicatedId = await ensureDedicatedLmsCourseForSession(DB, Number(row.id));
         if (dedicatedId) {
@@ -1334,6 +1322,7 @@ app.put('/:id', authMiddleware, requireAdmin, async (c) => {
       .first();
 
     if (row && row.id) {
+      await ensureEndedSessionsSynced(DB, { force: true });
       try {
         const dedicatedId = await ensureDedicatedLmsCourseForSession(DB, Number(row.id));
         if (dedicatedId) {
@@ -1608,7 +1597,7 @@ app.get('/:id/enrollments', authMiddleware, requireRole('admin', 'teacher', 'ins
               (SELECT COUNT(*) FROM attendance_logs al WHERE al.enrollment_id = e.id AND ${attendanceKindSql('al', 'session')}) AS attendance_count
        FROM course_session_enrollments e
        INNER JOIN users u ON u.id = e.user_id
-       WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled')
+       WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled', 'completed')
        ORDER BY u.name ASC, e.enrolled_at ASC`
     ).bind(id).all();
 
@@ -1644,7 +1633,7 @@ app.get('/:id/enrollment-candidates', authMiddleware, requireRole('admin', 'teac
                  FROM course_session_enrollments cse
                  JOIN course_sessions cs ON cs.id = cse.session_id
                  JOIN approved_courses a ON a.id = cs.approved_course_id
-                WHERE cse.user_id = u.id AND cse.status IN ('enrolled', 'approved') AND cs.status <> 'closed'
+                WHERE cse.user_id = u.id AND cse.status IN ('enrolled', 'approved', 'completed') AND cs.status <> 'closed'
                 ORDER BY cs.training_start_date DESC LIMIT 1) AS current_course
        FROM users u
        LEFT JOIN hrd_student_details d ON d.user_id = u.id
@@ -1652,7 +1641,7 @@ app.get('/:id/enrollment-candidates', authMiddleware, requireRole('admin', 'teac
          AND COALESCE(u.status, '') <> 'suspended'
          AND NOT EXISTS (
            SELECT 1 FROM course_session_enrollments x
-           WHERE x.session_id = ? AND x.user_id = u.id AND x.status IN ('enrolled', 'approved', 'dropped')
+           WHERE x.session_id = ? AND x.user_id = u.id AND x.status IN ('enrolled', 'approved', 'completed', 'dropped')
          )
        ORDER BY u.created_at DESC, u.id DESC`
     ).bind(id).all();
@@ -1742,7 +1731,7 @@ app.post('/:id/enrollments/send-pin', authMiddleware, requireRole('admin', 'teac
     let sql = `SELECT u.id, u.name, u.email
                FROM course_session_enrollments e
                INNER JOIN users u ON u.id = e.user_id
-               WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled')`;
+               WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled', 'completed')`;
     const params: (string | number)[] = [id];
     if (filterIds.length) {
       sql += ` AND u.id IN (${filterIds.map(() => '?').join(',')})`;
@@ -1795,7 +1784,7 @@ app.post('/:id/enrollments/:userId/dropout', authMiddleware, requireRole('admin'
     const { DB } = c.env;
     const res = await DB.prepare(
       `UPDATE course_session_enrollments SET status = 'dropped', dropped_at = ?, drop_reason = ?, drop_memo = ?
-       WHERE session_id = ? AND user_id = ? AND status IN ('enrolled', 'approved')`
+       WHERE session_id = ? AND user_id = ? AND status IN ('enrolled', 'approved', 'completed')`
     ).bind(droppedAt, reason, memo, id, userId).run();
     if ((res.meta?.changes ?? 0) === 0) return c.json({ success: false, error: '이 회차에 수강 중인 기록이 없습니다' }, 404);
     await recomputeJourneyAfterLeave(DB, userId);

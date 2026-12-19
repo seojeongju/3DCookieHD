@@ -725,7 +725,7 @@ app.get('/students', authMiddleware, requireCounselingStaff, async (c) => {
         const params: any[] = [];
 
         if (search) {
-            whereClause.push("(u.name LIKE ? OR u.phone LIKE ? OR EXISTS (SELECT 1 FROM course_session_enrollments cse JOIN course_sessions cs ON cse.session_id = cs.id JOIN approved_courses a ON cs.approved_course_id = a.id WHERE cse.user_id = u.id AND cse.status IN ('enrolled','approved') AND a.name LIKE ?))");
+            whereClause.push("(u.name LIKE ? OR u.phone LIKE ? OR EXISTS (SELECT 1 FROM course_session_enrollments cse JOIN course_sessions cs ON cse.session_id = cs.id JOIN approved_courses a ON cs.approved_course_id = a.id WHERE cse.user_id = u.id AND cse.status IN ('enrolled','approved','completed') AND a.name LIKE ?))");
             const searchParam = `%${search}%`;
             params.push(searchParam, searchParam, searchParam);
         }
@@ -789,7 +789,7 @@ app.get('/students', authMiddleware, requireCounselingStaff, async (c) => {
                 FROM course_session_enrollments cse
                 JOIN course_sessions cs ON cse.session_id = cs.id
                 JOIN approved_courses ac ON cs.approved_course_id = ac.id
-                WHERE cse.user_id IN (${placeholders}) AND cse.status IN ('enrolled', 'approved')
+                WHERE cse.user_id IN (${placeholders}) AND cse.status IN ('enrolled', 'approved', 'completed')
                 ORDER BY cse.user_id, cs.training_start_date DESC
             `;
             const { results: courseRows } = await c.env.DB.prepare(coursesQuery).bind(...userIds).all() as { results: any[] };
@@ -1062,7 +1062,7 @@ app.get('/students/:id', authMiddleware, requireCounselingStaff, async (c) => {
             FROM course_session_enrollments cse
             JOIN course_sessions cs ON cse.session_id = cs.id
             JOIN approved_courses ac ON cs.approved_course_id = ac.id
-            WHERE cse.user_id = ? AND cse.status IN ('enrolled', 'approved')
+            WHERE cse.user_id = ? AND cse.status IN ('enrolled', 'approved', 'completed')
             ORDER BY cs.training_start_date DESC
         `).bind(id).all() as { results: { course_name: string; session_number: number; session_name: string | null; session_status: string }[] };
         const current_courses = (currentCoursesRows || []).map((row: any) => ({
@@ -1794,7 +1794,7 @@ app.get('/sessions/:id', authMiddleware, async (c) => {
         const fullTitle = `${courseName} (${sessionNum}회차)${sessionNameSuffix}`;
 
         const studentCount = await DB.prepare(
-            'SELECT COUNT(*) as cnt FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved","enrolled")'
+            'SELECT COUNT(*) as cnt FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved","enrolled","completed")'
         ).bind(sid).first<{ cnt: number }>();
 
         return c.json({
@@ -1804,7 +1804,12 @@ app.get('/sessions/:id', authMiddleware, async (c) => {
                 title: fullTitle,
                 name: fullTitle,
                 category: session.category_name || '국비지원',
-                status: session.status || 'active',
+                status: getEffectiveSessionStatus({
+                    status: session.status || 'recruiting',
+                    training_start_date: session.training_start_date,
+                    training_end_date: session.training_end_date,
+                    recruitment_status: session.recruitment_status,
+                }),
                 start_date: session.training_start_date,
                 end_date: session.training_end_date,
                 start_time: session.training_time_start,
@@ -2029,7 +2034,7 @@ app.get('/attendance/summary', authMiddleware, async (c) => {
                 SUM(CASE WHEN al.status = 'late_and_early' THEN 1 ELSE 0 END) as late_and_early
             FROM enrollments e
             LEFT JOIN attendance_logs al ON e.id = al.enrollment_id ${dateCondition} AND ${attendanceKindSql('al', 'course')}
-            WHERE e.status IN ('approved', 'enrolled', 'active')
+            WHERE e.status IN ('approved', 'enrolled', 'completed', 'active')
             GROUP BY e.course_id
         `;
         const { results: generalStatsResults } = await c.env.DB.prepare(generalStatsQuery).bind(...dateParam).all();
@@ -2049,7 +2054,7 @@ app.get('/attendance/summary', authMiddleware, async (c) => {
                 SUM(CASE WHEN al.status = 'late_and_early' THEN 1 ELSE 0 END) as late_and_early
             FROM course_session_enrollments e
             LEFT JOIN attendance_logs al ON e.id = al.enrollment_id ${dateCondition} AND ${attendanceKindSql('al', 'session')}
-            WHERE e.status IN ('approved', 'enrolled', 'active')
+            WHERE e.status IN ('approved', 'enrolled', 'completed', 'active')
             GROUP BY e.session_id
         `;
         const { results: hrdStatsResults } = await c.env.DB.prepare(hrdStatsQuery).bind(...dateParam).all();
@@ -2061,7 +2066,7 @@ app.get('/attendance/summary', authMiddleware, async (c) => {
                 SUM(CASE WHEN al.id IS NOT NULL THEN 1 ELSE 0 END) as handled
             FROM course_session_enrollments e
             LEFT JOIN attendance_logs al ON e.id = al.enrollment_id AND al.date = ? AND ${attendanceKindSql('al', 'session')}
-            WHERE e.status IN ('approved', 'enrolled', 'active')
+            WHERE e.status IN ('approved', 'enrolled', 'completed', 'active')
             GROUP BY e.session_id
         `;
         const { results: hrdPendingResults } = await c.env.DB.prepare(hrdPendingQuery).bind(date).all();
@@ -2071,7 +2076,7 @@ app.get('/attendance/summary', authMiddleware, async (c) => {
                 SUM(CASE WHEN al.id IS NOT NULL THEN 1 ELSE 0 END) as handled
             FROM enrollments e
             LEFT JOIN attendance_logs al ON e.id = al.enrollment_id AND al.date = ? AND ${attendanceKindSql('al', 'course')}
-            WHERE e.status IN ('approved', 'enrolled', 'active')
+            WHERE e.status IN ('approved', 'enrolled', 'completed', 'active')
             GROUP BY e.course_id
         `;
         const { results: generalPendingResults } = await c.env.DB.prepare(generalPendingQuery).bind(date).all();
@@ -2255,7 +2260,7 @@ app.get('/attendance/print-form', authMiddleware, requireStaff, async (c) => {
                    u.phone
             FROM course_session_enrollments e
             JOIN users u ON e.user_id = u.id
-            WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled', 'dropped')
+            WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled', 'completed', 'dropped')
             ORDER BY (e.status = 'dropped'), u.name ASC
         `).bind(sessionId).all();
 
@@ -2309,7 +2314,7 @@ app.get('/attendance/print-form', authMiddleware, requireStaff, async (c) => {
 
         const studentsWithRates = students.map((s: any) => {
             const studentLogs = logsByEnrollment[s.enrollment_id] || [];
-            
+
             let presentCount = 0;
             let absentCount = 0;
             let lateCount = 0;
@@ -2337,7 +2342,7 @@ app.get('/attendance/print-form', authMiddleware, requireStaff, async (c) => {
             // 1. 일 단위 출석률 (Long term style)
             const penaltyDays = Math.floor((lateCount + earlyCount + outCount) / 3);
             const totalAbsentConverted = absentCount + penaltyDays;
-            
+
             const rateDay = progressedTrainingDays > 0
                 ? Math.max(0, ((progressedTrainingDays - totalAbsentConverted) / progressedTrainingDays) * 100).toFixed(1)
                 : '0.0';
@@ -2399,7 +2404,7 @@ app.get('/attendance/monthly', authMiddleware, requireStaff, async (c) => {
                 FROM course_session_enrollments e
                 JOIN users u ON e.user_id = u.id
                 WHERE e.session_id = ?
-                  AND (e.status IN ('approved', 'enrolled') OR (e.status = 'dropped' AND e.dropped_at >= ?))
+                  AND (e.status IN ('approved', 'enrolled', 'completed') OR (e.status = 'dropped' AND e.dropped_at >= ?))
                 ORDER BY (e.status = 'dropped'), u.name ASC
             `).bind(targetSessionId, `${dateStr}-01`).all();
             students = studentsRes.results || [];
@@ -2614,7 +2619,7 @@ app.get('/counseling', authMiddleware, requireCounselingStaff, async (c) => {
         }
 
         if (sessionId) {
-            query += ` AND cl.student_id IN (SELECT user_id FROM course_session_enrollments WHERE session_id = ? AND status IN ('approved', 'enrolled'))`;
+            query += ` AND cl.student_id IN (SELECT user_id FROM course_session_enrollments WHERE session_id = ? AND status IN ('approved', 'enrolled', 'completed'))`;
             params.push(sessionId);
         }
 
@@ -3749,7 +3754,7 @@ app.get('/exams/summary', authMiddleware, async (c) => {
                 let examTimeLimit: number | null = null;
                 try {
                     const eStat: any = await c.env.DB.prepare(
-                        'SELECT COUNT(*) as student_count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled")'
+                        'SELECT COUNT(*) as student_count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled", "completed")'
                     ).bind(session.id).first();
                     studentCount = eStat?.student_count ?? 0;
                 } catch (_) { }
@@ -4074,7 +4079,7 @@ app.get('/surveys/summary', authMiddleware, async (c) => {
                 let studentCount = 0, surveyCount = 0, responseCount = 0;
                 try {
                     const eStat: any = await c.env.DB.prepare(
-                        'SELECT COUNT(*) as student_count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled")'
+                        'SELECT COUNT(*) as student_count FROM course_session_enrollments WHERE session_id = ? AND status IN ("approved", "enrolled", "completed")'
                     ).bind(session.id).first();
                     studentCount = eStat?.student_count ?? 0;
                 } catch (_) { }
@@ -4236,7 +4241,7 @@ app.get('/courses/:courseId/employment', authMiddleware, async (c) => {
         }
 
         const studentsSql = sessionId != null
-            ? `SELECT cse.user_id FROM course_session_enrollments cse WHERE cse.session_id = ? AND cse.status IN ('enrolled', 'approved')
+            ? `SELECT cse.user_id FROM course_session_enrollments cse WHERE cse.session_id = ? AND cse.status IN ('enrolled', 'approved', 'completed')
                UNION SELECT e.user_id FROM enrollments e WHERE e.course_id = ?`
             : `SELECT e.user_id FROM enrollments e WHERE e.course_id = ?`;
         const studentBinds = sessionId != null ? [sessionId, courseId] : [courseId];

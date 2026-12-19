@@ -200,6 +200,7 @@ import { postDetailHtml } from './views/post_detail';
 import { configureJwtSecret, verifyToken } from './utils/jwt';
 import { ensureAttendanceEnrollmentType } from './utils/attendance_enrollment';
 import { ensureEnrollmentDropColumns } from './utils/enrollment_dropout';
+import { ensureEndedSessionsSynced } from './utils/session_auto_complete';
 
 const app = new Hono<{ Bindings: Bindings }>();
 
@@ -233,6 +234,7 @@ app.use('*', async (c, next) => {
 app.use('/api/*', async (c, next) => {
     await ensureAttendanceEnrollmentType(c.env.DB);
     await ensureEnrollmentDropColumns(c.env.DB);
+    await ensureEndedSessionsSynced(c.env.DB);
     await next();
 });
 app.use('*', logger());

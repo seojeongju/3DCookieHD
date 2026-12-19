@@ -327,10 +327,11 @@ export const lmsHeaderHtml = (activeTab = 'dashboard', defaultType = '') => {
                             open: '진행중',
                             active: '진행중',
                             always_open: '상시모집',
-                            completed: '마감',
-                            closed: '종료'
+                            recruitment_closed: '모집마감',
+                            completed: '종강',
+                            closed: '폐강'
                         };
-                        const statusLabel = statusLabels[course.status] || (['recruiting', 'in_progress', 'open', 'active', 'always_open'].includes(course.status) ? '진행중' : '마감');
+                        const statusLabel = statusLabels[course.status] || (['recruiting', 'in_progress', 'open', 'active', 'always_open'].includes(course.status) ? '진행중' : '종강');
                         const isClosed = ['completed', 'closed'].includes(course.status);
                         statusEl.textContent = statusLabel;
                         statusEl.className = isClosed

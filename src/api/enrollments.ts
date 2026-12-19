@@ -159,11 +159,22 @@ app.get('/', authMiddleware, async (c) => {
       }
 
       if (asSession?.id != null) {
-        // 해당 회차(session_id) 수강생만 조회 (approved, enrolled)
+        // 해당 회차(session_id) 수강생 조회 (approved, enrolled, completed)
+        const summaryRow = await DB.prepare(`
+          SELECT
+            COUNT(CASE WHEN cse.status IN ('approved', 'enrolled', 'completed', 'pending') THEN 1 END) as total,
+            COUNT(CASE WHEN cse.status IN ('approved', 'enrolled') THEN 1 END) as approved,
+            COUNT(CASE WHEN cse.status = 'pending' THEN 1 END) as pending,
+            COUNT(CASE WHEN cse.status = 'completed' THEN 1 END) as completed
+          FROM course_session_enrollments cse
+          INNER JOIN users u ON cse.user_id = u.id
+          WHERE cse.session_id = ?
+        `).bind(asSession.id).first<{ total: number; approved: number; pending: number; completed: number }>();
+
         let countQuery = `
           SELECT COUNT(*) as total FROM course_session_enrollments cse
           INNER JOIN users u ON cse.user_id = u.id
-          WHERE cse.session_id = ? AND cse.status IN ('approved', 'enrolled')
+          WHERE cse.session_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
         `;
         const countParams: any[] = [asSession.id];
         if (search) {
@@ -179,7 +190,7 @@ app.get('/', authMiddleware, async (c) => {
                  (SELECT COUNT(*) FROM attendance_logs al WHERE al.enrollment_id = cse.id AND ${attendanceKindSql('al', 'session')}) as attendance_count
           FROM course_session_enrollments cse
           INNER JOIN users u ON cse.user_id = u.id
-          WHERE cse.session_id = ? AND cse.status IN ('approved', 'enrolled')
+          WHERE cse.session_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
         `;
         const listParams: any[] = [asSession.id];
         if (search) {
@@ -205,6 +216,12 @@ app.get('/', authMiddleware, async (c) => {
           data: results || [],
           dropped: droppedResults || [],
           drop_reasons: DROP_REASONS,
+          summary: {
+            total: summaryRow?.total ?? total,
+            approved: summaryRow?.approved ?? 0,
+            pending: summaryRow?.pending ?? 0,
+            completed: summaryRow?.completed ?? 0,
+          },
           pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
         });
       }
@@ -227,7 +244,7 @@ app.get('/', authMiddleware, async (c) => {
         FROM course_session_enrollments cse
         INNER JOIN course_sessions cs ON cse.session_id = cs.id
         INNER JOIN users u ON cse.user_id = u.id
-        WHERE cs.approved_course_id = ? AND cse.status IN ('approved', 'enrolled')
+        WHERE cs.approved_course_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
       `;
       const countParams: any[] = [approvedCourseId];
       if (search) {
@@ -239,11 +256,15 @@ app.get('/', authMiddleware, async (c) => {
 
       let listQuery = `
         SELECT u.id as user_id, u.name as user_name, u.email as user_email, u.phone as user_phone,
-               MAX(cse.enrolled_at) as enrolled_at, 'approved' as status
+               MAX(cse.enrolled_at) as enrolled_at,
+               CASE
+                 WHEN SUM(CASE WHEN cse.status IN ('approved', 'enrolled') THEN 1 ELSE 0 END) > 0 THEN 'approved'
+                 ELSE 'completed'
+               END as status
         FROM course_session_enrollments cse
         INNER JOIN course_sessions cs ON cse.session_id = cs.id
         INNER JOIN users u ON cse.user_id = u.id
-        WHERE cs.approved_course_id = ? AND cse.status IN ('approved', 'enrolled')
+        WHERE cs.approved_course_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
       `;
       const listParams: any[] = [approvedCourseId];
       if (search) {
@@ -254,9 +275,27 @@ app.get('/', authMiddleware, async (c) => {
       listParams.push(limit, offset);
 
       const { results } = await DB.prepare(listQuery).bind(...listParams).all();
+      const approvedSummaryRow = await DB.prepare(`
+        SELECT
+          COUNT(DISTINCT CASE WHEN cse.status IN ('approved', 'enrolled', 'completed', 'pending') THEN cse.user_id END) as total,
+          COUNT(DISTINCT CASE WHEN cse.status IN ('approved', 'enrolled') THEN cse.user_id END) as approved,
+          COUNT(DISTINCT CASE WHEN cse.status = 'pending' THEN cse.user_id END) as pending,
+          COUNT(DISTINCT CASE WHEN cse.status = 'completed' THEN cse.user_id END) as completed_raw
+        FROM course_session_enrollments cse
+        INNER JOIN course_sessions cs ON cse.session_id = cs.id
+        WHERE cs.approved_course_id = ?
+      `).bind(approvedCourseId).first<{ total: number; approved: number; pending: number; completed_raw: number }>();
+      const fallbackApproved = approvedSummaryRow?.approved ?? 0;
+      const fallbackCompleted = Math.max(0, (approvedSummaryRow?.total ?? 0) - fallbackApproved - (approvedSummaryRow?.pending ?? 0));
       return c.json({
         success: true,
         data: results || [],
+        summary: {
+          total: approvedSummaryRow?.total ?? total,
+          approved: fallbackApproved,
+          pending: approvedSummaryRow?.pending ?? 0,
+          completed: fallbackCompleted,
+        },
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
       });
     }
@@ -355,9 +394,31 @@ app.get('/', authMiddleware, async (c) => {
 
     const result = await DB.prepare(query).bind(...params, limit, offset).all();
 
+    let summary: { total: number; approved: number; pending: number; completed: number } | undefined;
+    if (courseId && (user.role === 'admin' || user.role === 'teacher')) {
+      const legacySummaryRow = await DB.prepare(`
+        SELECT
+          COUNT(*) as total,
+          COUNT(CASE WHEN status IN ('approved', 'enrolled') THEN 1 END) as approved,
+          COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending,
+          COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed
+        FROM enrollments
+        WHERE course_id = ?
+      `).bind(courseId).first<{ total: number; approved: number; pending: number; completed: number }>();
+      if (legacySummaryRow) {
+        summary = {
+          total: legacySummaryRow.total ?? total,
+          approved: legacySummaryRow.approved ?? 0,
+          pending: legacySummaryRow.pending ?? 0,
+          completed: legacySummaryRow.completed ?? 0,
+        };
+      }
+    }
+
     return c.json({
       success: true,
       data: result.results,
+      ...(summary ? { summary } : {}),
       pagination: {
         page,
         limit,

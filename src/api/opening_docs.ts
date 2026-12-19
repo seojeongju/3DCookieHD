@@ -334,7 +334,7 @@ async function loadEnrolledTrainees(DB: D1Database, sessionId: number) {
      FROM course_session_enrollments e
      INNER JOIN users u ON u.id = e.user_id
      LEFT JOIN hrd_student_details d ON d.user_id = u.id
-     WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled')
+     WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled', 'completed')
      ORDER BY u.name ASC, e.enrolled_at ASC`
   )
     .bind(sessionId)

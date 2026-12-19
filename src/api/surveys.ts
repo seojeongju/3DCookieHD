@@ -167,7 +167,7 @@ app.get('/', authMiddleware, async (c) => {
         let totalTarget = 0;
         if (sessionId) {
             const t: any = await DB.prepare(
-                'SELECT COUNT(*) as total FROM course_session_enrollments WHERE session_id = ? AND status IN (\'approved\', \'enrolled\')'
+                'SELECT COUNT(*) as total FROM course_session_enrollments WHERE session_id = ? AND status IN (\'approved\', \'enrolled\', \'completed\')'
             ).bind(sessionId).first();
             totalTarget = t?.total ?? 0;
         } else if (courseId) {
@@ -263,7 +263,7 @@ app.get('/post-lecture/overview', authMiddleware, async (c) => {
             const { results: stRows } = await DB.prepare(`
                 SELECT session_id, COUNT(*) as cnt
                 FROM course_session_enrollments
-                WHERE status IN ('approved', 'enrolled')
+                WHERE status IN ('approved', 'enrolled', 'completed')
                 GROUP BY session_id
             `).all();
             for (const r of (stRows || []) as any[]) {
@@ -501,7 +501,7 @@ app.get('/my-pending', authMiddleware, async (c) => {
                  FROM course_sessions cs LEFT JOIN approved_courses ac ON cs.approved_course_id = ac.id WHERE cs.id = s.session_id) as course_title,
                 CASE WHEN sr.id IS NOT NULL THEN 'completed' ELSE 'pending' END as response_status
             FROM surveys s
-            INNER JOIN course_session_enrollments cse ON s.session_id = cse.session_id AND cse.user_id = ? AND cse.status IN ('approved', 'enrolled')
+            INNER JOIN course_session_enrollments cse ON s.session_id = cse.session_id AND cse.user_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
             LEFT JOIN survey_responses sr ON s.id = sr.survey_id AND sr.student_id = ?
             WHERE s.session_id IS NOT NULL AND s.status = 'active'
                 AND (s.start_date IS NULL OR s.start_date <= date('now'))
@@ -624,7 +624,7 @@ app.post('/:id/submit', authMiddleware, async (c) => {
             allowed = !!e;
         }
         if (!allowed && survey.session_id) {
-            const e: any = await DB.prepare('SELECT 1 FROM course_session_enrollments WHERE session_id = ? AND user_id = ? AND status IN (\'approved\', \'enrolled\') LIMIT 1')
+            const e: any = await DB.prepare('SELECT 1 FROM course_session_enrollments WHERE session_id = ? AND user_id = ? AND status IN (\'approved\', \'enrolled\', \'completed\') LIMIT 1')
                 .bind(survey.session_id, studentId).first();
             allowed = !!e;
         }
@@ -807,7 +807,7 @@ app.get('/:id/results', authMiddleware, async (c) => {
         if (survey.session_id) {
             const t: any = await DB.prepare(`
                 SELECT COUNT(*) as total FROM course_session_enrollments
-                WHERE session_id = ? AND status IN ('approved', 'enrolled')
+                WHERE session_id = ? AND status IN ('approved', 'enrolled', 'completed')
             `).bind(survey.session_id).first();
             totalTargetCount = t?.total ?? 0;
         } else if (survey.course_id) {

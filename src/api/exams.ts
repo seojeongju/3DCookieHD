@@ -157,7 +157,7 @@ exams.get('/', async (c) => {
                 SELECT cs.lms_course_id 
                 FROM course_session_enrollments cse
                 JOIN course_sessions cs ON cse.session_id = cs.id
-                WHERE cse.user_id = ? AND cse.status IN ('approved', 'enrolled') AND cs.lms_course_id IS NOT NULL
+                WHERE cse.user_id = ? AND cse.status IN ('approved', 'enrolled', 'completed') AND cs.lms_course_id IS NOT NULL
             )`;
             params.push(userId, userId);
         }
@@ -304,7 +304,7 @@ exams.get('/student/pre-assessment-combined', async (c) => {
             if (Number.isNaN(sessionId)) return errorResponse(c, '유효한 session_id가 아닙니다', 400);
             const row: any = await c.env.DB.prepare(`
                 SELECT cs.lms_course_id AS course_id FROM course_sessions cs
-                INNER JOIN course_session_enrollments cse ON cse.session_id = cs.id AND cse.user_id = ? AND cse.status IN ('approved', 'enrolled')
+                INNER JOIN course_session_enrollments cse ON cse.session_id = cs.id AND cse.user_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
                 WHERE cs.id = ?
             `).bind(userId, sessionId).first();
             if (!row || row.course_id == null) return errorResponse(c, '해당 회차에 대한 수강 권한이 없거나 회차에 연결된 과정이 없습니다', 403);
@@ -323,7 +323,7 @@ exams.get('/student/pre-assessment-combined', async (c) => {
                 UNION
                 SELECT cs.lms_course_id FROM course_session_enrollments cse
                 JOIN course_sessions cs ON cse.session_id = cs.id
-                WHERE cse.user_id = ? AND cse.status IN ('approved', 'enrolled') AND cs.lms_course_id IS NOT NULL
+                WHERE cse.user_id = ? AND cse.status IN ('approved', 'enrolled', 'completed') AND cs.lms_course_id IS NOT NULL
             )
             ORDER BY e.created_at ASC
         `;

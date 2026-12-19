@@ -1052,7 +1052,7 @@ cbt.get('/ncs-available-for-student', authMiddleware, async (c) => {
             FROM course_session_enrollments e
             JOIN course_sessions s ON s.id = e.session_id
             JOIN approved_courses a ON a.id = s.approved_course_id
-            WHERE e.user_id = ? AND e.status = 'approved'
+            WHERE e.user_id = ? AND e.status IN ('approved', 'enrolled', 'completed')
         `).bind(user.userId).all() as { results: any[] };
         const list: { session_id: number; session_name: string; course_title: string; question_count: number; has_submitted?: boolean }[] = [];
         for (const row of enrollments || []) {

@@ -222,7 +222,7 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                     document.getElementById('searchResultTextLms').textContent = '검색결과 ' + total + '건';
                     const hdrCountEl = document.getElementById('header-studentCount');
                     if (hdrCountEl) hdrCountEl.textContent = String(total);
-                    updateSummary(allStudents, result.pagination || {});
+                    updateSummary(allStudents, result.pagination || {}, result.summary || null);
                     renderTable(allStudents);
                     renderDroppedTable(droppedStudents, dropReasonsMap);
                     const start = total === 0 ? 0 : (pageNum - 1) * (p.limit || limit) + 1;
@@ -235,7 +235,19 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                 }
             }
 
-            function updateSummary(list, pagination) {
+            function updateSummary(list, pagination, summary) {
+                if (summary && typeof summary === 'object') {
+                    const total = summary.total != null ? Number(summary.total) : ((pagination && pagination.total != null) ? pagination.total : list.length);
+                    const approved = Number(summary.approved || 0);
+                    const pending = Number(summary.pending || 0);
+                    const completed = Number(summary.completed || 0);
+                    const other = Math.max(completed, total - approved - pending);
+                    document.getElementById('summaryTotal').textContent = total;
+                    document.getElementById('summaryApproved').textContent = approved;
+                    document.getElementById('summaryPending').textContent = pending;
+                    document.getElementById('summaryOther').textContent = other;
+                    return;
+                }
                 const total = (pagination && pagination.total != null) ? pagination.total : list.length;
                 const approved = list.filter(s => {
                     const st = (s.status || '').toLowerCase();
@@ -276,8 +288,29 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                 tbody.innerHTML = filtered.map(s => {
                     const stLower = (s.status || '').toLowerCase();
                     const isActive = stLower === 'approved' || stLower === 'enrolled';
-                    const statusClass = isActive ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : stLower === 'pending' ? 'bg-amber-50 text-amber-600 border-amber-100' : 'bg-slate-50 text-slate-600 border-slate-100';
-                    const statusText = isActive ? '수강중' : stLower === 'pending' ? '대기' : (s.status || '');
+                    const isCompleted = stLower === 'completed';
+                    const statusClass = isActive
+                        ? 'bg-emerald-50 text-emerald-600 border-emerald-100'
+                        : isCompleted
+                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                            : stLower === 'pending'
+                                ? 'bg-amber-50 text-amber-600 border-amber-100'
+                                : stLower === 'dropped'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-slate-50 text-slate-600 border-slate-100';
+                    const statusText = isActive
+                        ? '수강중'
+                        : isCompleted
+                            ? '수료'
+                            : stLower === 'pending'
+                                ? '대기'
+                                : stLower === 'dropped'
+                                    ? '중도포기'
+                                    : stLower === 'cancelled'
+                                        ? '취소'
+                                        : stLower === 'rejected'
+                                            ? '거절'
+                                            : (s.status || '');
                     const date = s.enrolled_at ? s.enrolled_at.split('T')[0] : '-';
                     const studentId = s.user_id || s.student_id; // ensure we get the ID
                     const isAdmin = window.location.pathname.startsWith('/admin');

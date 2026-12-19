@@ -617,7 +617,7 @@ auth.post('/student-first-login', async (c) => {
       SELECT s.id, s.access_code
       FROM course_session_enrollments e
       INNER JOIN course_sessions s ON s.id = e.session_id
-      WHERE e.user_id = ? AND e.status IN ('approved', 'enrolled')
+      WHERE e.user_id = ? AND e.status IN ('approved', 'enrolled', 'completed')
     `).bind(user.id).all<{ id: number; access_code: string | null }>();
 
     const sessions = enrolled.results || [];

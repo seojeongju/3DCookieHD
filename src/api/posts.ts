@@ -684,7 +684,7 @@ app.post('/', async (c) => {
         const hrdOk = await DB.prepare(`
           SELECT 1 as ok FROM course_session_enrollments e
           INNER JOIN course_sessions s ON e.session_id = s.id
-          WHERE e.user_id = ? AND s.approved_course_id = ? AND e.status IN ('approved', 'enrolled')
+          WHERE e.user_id = ? AND s.approved_course_id = ? AND e.status IN ('approved', 'enrolled', 'completed')
         `).bind(finalAuthorId, Number(course_id)).first<{ ok: number }>();
         if (!legacyOk && !hrdOk) {
           return c.json({ success: false, error: '해당 과정의 승인된 수강 등록이 있어야 후기를 작성할 수 있습니다' }, 403);

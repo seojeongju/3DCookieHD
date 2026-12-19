@@ -418,7 +418,7 @@ app.get('/teacher-stats', authMiddleware, async (c) => {
                     const enrollData = await DB.prepare(`
                         SELECT count(*) as cnt
                         FROM course_session_enrollments
-                        WHERE session_id = ? AND status IN ('approved', 'enrolled')
+                        WHERE session_id = ? AND status IN ('approved', 'enrolled', 'completed')
                     `).bind(hCourse.session_id).first<{ cnt: number }>();
                     hCourse.enrolled_count = enrollData?.cnt || 0;
                     hCourse.current_students = enrollData?.cnt || 0;

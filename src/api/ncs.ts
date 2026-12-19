@@ -7842,7 +7842,7 @@ app.get('/evaluations/:planId', authMiddleware, async (c) => {
                 FROM course_session_enrollments cse
                 JOIN users u ON u.id = cse.user_id
                 LEFT JOIN ncs_evaluation_results er ON er.plan_id = ? AND er.student_id = u.id
-                WHERE cse.session_id = ? AND cse.status IN ('approved', 'enrolled')
+                WHERE cse.session_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
                 GROUP BY u.id
                 ORDER BY u.name ASC
             `).bind(planId, planId, explicitSid).all();
@@ -7860,7 +7860,7 @@ app.get('/evaluations/:planId', authMiddleware, async (c) => {
                     EXISTS (
                         SELECT 1 FROM course_session_enrollments cse
                         JOIN course_sessions cs ON cs.id = cse.session_id
-                        WHERE cse.user_id = u.id AND cse.status IN ('approved', 'enrolled')
+                        WHERE cse.user_id = u.id AND cse.status IN ('approved', 'enrolled', 'completed')
                           AND (cs.lms_course_id = ? OR cs.id = ?)
                     )
                     OR EXISTS (
@@ -8123,7 +8123,7 @@ app.get('/my-plans', async (c) => {
                 SELECT DISTINCT cs.id AS session_id, cs.lms_course_id
                 FROM course_session_enrollments cse
                 JOIN course_sessions cs ON cs.id = cse.session_id
-                WHERE cse.user_id = ? AND cse.status IN ('approved', 'enrolled')
+                WHERE cse.user_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
                   AND cs.lms_course_id IS NOT NULL AND cs.lms_course_id > 0
             `).bind(studentId).all();
             for (const sr of (sessRows || []) as any[]) {
@@ -8156,7 +8156,7 @@ app.get('/my-plans', async (c) => {
                 EXISTS (
                     SELECT 1 FROM course_session_enrollments cse
                     JOIN course_sessions cs2 ON cs2.id = cse.session_id
-                    WHERE cse.user_id = ? AND cse.status IN ('approved', 'enrolled')
+                    WHERE cse.user_id = ? AND cse.status IN ('approved', 'enrolled', 'completed')
                       AND cs2.lms_course_id = p.course_id
                 )
                 OR EXISTS (
@@ -8339,7 +8339,7 @@ app.get('/plans/:planId/export-csv', async (c) => {
                 EXISTS (
                     SELECT 1 FROM course_session_enrollments cse
                     JOIN course_sessions cs ON cs.id = cse.session_id
-                    WHERE cse.user_id = u.id AND cse.status IN ('approved', 'enrolled')
+                    WHERE cse.user_id = u.id AND cse.status IN ('approved', 'enrolled', 'completed')
                       AND (cs.lms_course_id = p.course_id OR cs.id = p.course_id)
                 )
                 OR EXISTS (
