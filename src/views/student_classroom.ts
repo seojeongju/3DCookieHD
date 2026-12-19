@@ -1049,15 +1049,32 @@ export const studentClassroomHtml = (sessionId: string) => `
             const res = await fetch('/api/student/classroom/' + sessionId + '/grades', { headers: authHeaders() });
             const json = await res.json();
             const data = json.data || {};
+            const ncsEvals = data.ncs_evaluations || [];
             const exams = data.exams || [];
             const assignments = data.assignments || [];
-            if (!exams.length && !assignments.length) {
+            if (!ncsEvals.length && !exams.length && !assignments.length) {
                 document.getElementById('tabContent').innerHTML = lmsEmpty('fa-chart-bar', '채점된 성적 기록이 없습니다.');
                 return;
             }
             let html = '';
+            if (ncsEvals.length) {
+                html += '<h3 class="text-sm font-black text-slate-400 uppercase tracking-widest mb-3">NCS 본평가</h3><div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">';
+                html += ncsEvals.map(function(n) {
+                    const rnd = Number(n.evaluation_round || 1);
+                    const rndLabel = rnd > 1 ? ' (' + (rnd - 1) + '차 재평가)' : '';
+                    const passed = n.is_passed != null ? Number(n.is_passed) === 1 : Number(n.score) >= Number(n.target_score || 60);
+                    const badge = passed
+                        ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black">이수</span>'
+                        : '<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[10px] font-black">미이수</span>';
+                    return '<div class="bento-card rounded-[1.75rem] border border-slate-200/60 bg-white p-5">' +
+                        '<div class="flex items-start justify-between gap-2"><p class="text-xs font-bold text-slate-600 line-clamp-2">' + esc((n.unit_name || 'NCS 평가') + rndLabel) + '</p>' + badge + '</div>' +
+                        '<p class="text-3xl font-black text-indigo-600 mt-3">' + n.score + '<span class="text-base text-slate-400"> / 100</span></p>' +
+                        (n.feedback ? '<p class="text-xs text-slate-500 mt-2">' + esc(n.feedback) + '</p>' : '') +
+                    '</div>';
+                }).join('') + '</div>';
+            }
             if (exams.length) {
-                html += '<h3 class="text-sm font-black text-slate-400 uppercase tracking-widest mb-3">시험</h3><div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">';
+                html += '<h3 class="text-sm font-black text-slate-400 uppercase tracking-widest mb-3">사전평가 · 시험</h3><div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">';
                 html += exams.map(function(e) {
                     return '<div class="bento-card rounded-[1.75rem] border border-slate-200/60 bg-white p-5"><p class="text-xs font-bold text-slate-500 line-clamp-2">' + esc(e.title) + '</p><p class="text-3xl font-black text-sky-600 mt-3">' + (e.score != null ? e.score : '-') + (e.total_points ? '<span class="text-base text-slate-400"> / ' + e.total_points + '</span>' : '') + '</p></div>';
                 }).join('') + '</div>';

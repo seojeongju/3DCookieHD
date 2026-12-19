@@ -606,7 +606,30 @@ app.get('/:sessionId/grades', async (c) => {
          WHERE s.student_id = ? AND (a.session_id = ? OR (a.course_id = ? AND a.session_id IS NULL))
          ORDER BY s.submitted_at DESC`
     ).bind(userId, sessionId, enrolled.lms_course_id || 0).all()).results;
-    return c.json({ success: true, data: { exams: exams || [], assignments: assignments || [] } });
+    let ncsEvaluations: any[] = [];
+    try {
+        ncsEvaluations = (await c.env.DB.prepare(
+            `SELECT p.id as plan_id,
+                    COALESCE(u.name, 'NCS 평가') as unit_name,
+                    COALESCE(p.evaluation_round, 1) as evaluation_round,
+                    COALESCE(p.target_score, 60) as target_score,
+                    p.planned_date,
+                    r.score, r.is_passed, r.feedback, r.graded_at
+             FROM ncs_evaluation_results r
+             JOIN ncs_evaluation_plans p ON p.id = r.plan_id
+             LEFT JOIN ncs_units u ON u.id = p.ncs_unit_id
+             WHERE r.student_id = ?
+               AND p.course_id IN (?, ?)
+               AND r.score IS NOT NULL
+             ORDER BY COALESCE(p.planned_date, r.graded_at) DESC, p.id DESC`
+        ).bind(userId, enrolled.lms_course_id || 0, sessionId).all()).results || [];
+    } catch (_) {
+        ncsEvaluations = [];
+    }
+    return c.json({
+        success: true,
+        data: { ncs_evaluations: ncsEvaluations, exams: exams || [], assignments: assignments || [] }
+    });
 });
 
 app.get('/:sessionId', async (c) => {

@@ -3887,17 +3887,42 @@ app.get('/grades/summary', authMiddleware, async (c) => {
                     ).bind(session.id).first();
                     studentCount = eStat?.student_count ?? 0;
                 } catch (_) { }
-                if (courseId) {
+                // NCS 본평가 결과 우선 집계 (score IS NOT NULL), 없으면 사전평가/시험(exam_submissions) 집계
+                const ncsIds = Array.from(new Set([courseId, Number(session.id)].filter((v): v is number => v != null && Number.isFinite(v) && v > 0)));
+                let hasNcsStats = false;
+                if (ncsIds.length > 0) {
+                    try {
+                        const ph = ncsIds.map(() => '?').join(',');
+                        const ncsStats: any = await c.env.DB.prepare(`
+                            SELECT AVG(r.score) as avg_score, MAX(r.score) as max_score, COUNT(DISTINCT r.student_id) as tested_count
+                            FROM ncs_evaluation_results r
+                            JOIN ncs_evaluation_plans p ON p.id = r.plan_id
+                            WHERE p.course_id IN (${ph}) AND r.score IS NOT NULL
+                        `).bind(...ncsIds).first();
+                        const cnt = Number(ncsStats?.tested_count ?? 0);
+                        if (cnt > 0) {
+                            testedCount = cnt;
+                            avgScore = Math.round((Number(ncsStats?.avg_score) || 0) * 10) / 10;
+                            maxScore = Math.round((Number(ncsStats?.max_score) || 0) * 10) / 10;
+                            hasNcsStats = true;
+                        }
+                    } catch (_) { }
+                }
+                if (!hasNcsStats && courseId) {
                     try {
                         const gradeStats: any = await c.env.DB.prepare(`
-                            SELECT AVG(total_score) as avg_score, MAX(total_score) as max_score, COUNT(DISTINCT student_id) as tested_count
+                            SELECT
+                                AVG(CASE WHEN COALESCE(mx.max_pts, 0) > 0 THEN (s.total_score * 100.0 / mx.max_pts) ELSE s.total_score END) as avg_score,
+                                MAX(CASE WHEN COALESCE(mx.max_pts, 0) > 0 THEN (s.total_score * 100.0 / mx.max_pts) ELSE s.total_score END) as max_score,
+                                COUNT(DISTINCT s.student_id) as tested_count
                             FROM exam_submissions s
                             JOIN exams e ON s.exam_id = e.id
-                            WHERE e.course_id = ?
+                            LEFT JOIN (SELECT exam_id, SUM(points) as max_pts FROM exam_questions GROUP BY exam_id) mx ON mx.exam_id = e.id
+                            WHERE e.course_id = ? AND s.total_score IS NOT NULL
                         `).bind(courseId).first();
                         testedCount = gradeStats?.tested_count ?? 0;
                         avgScore = Math.round((Number(gradeStats?.avg_score) || 0) * 10) / 10;
-                        maxScore = Number(gradeStats?.max_score) || 0;
+                        maxScore = Math.round((Number(gradeStats?.max_score) || 0) * 10) / 10;
                     } catch (_) { }
                 }
 

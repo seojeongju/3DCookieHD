@@ -1021,121 +1021,337 @@ courses.delete('/:id', authMiddleware, requireAdmin, async (c) => {
   }
 });
 
-// GET /api/courses/:id/grades - Get course gradebook (matrix). :id가 회차면 회차 기준, 아니면 과정 기준
+// GET /api/courses/:id/grades - Get course gradebook (matrix): NCS 본평가 + 사전평가/시험 + 과제 통합
 courses.get('/:id/grades', authMiddleware, requireStaff, async (c) => {
   const rawId = c.req.param('id');
   const type = (c.req.query('type') || '').toLowerCase();
+  const sessionIdQ = c.req.query('session_id') || c.req.query('sessionId');
   const idNum = parseInt(rawId, 10);
   if (isNaN(idNum)) return errorResponse(c, '잘못된 ID입니다', 400);
-  // 회차 여부: type=hrd 이거나, courses에 없고 course_sessions에 있으면 회차
-  let isHrd = type === 'hrd';
-  if (!isHrd) {
-    const inCourses = await c.env.DB.prepare('SELECT id FROM courses WHERE id = ?').bind(idNum).first();
-    const inSessions = await c.env.DB.prepare('SELECT id FROM course_sessions WHERE id = ?').bind(idNum).first();
-    if (!inCourses && inSessions) isHrd = true;
-  }
-  const courseId = rawId;
 
   try {
-    let exams: any[];
-    let students: any[];
-    let submissions: any[];
+    const resolvedSessionId = await resolveAttendanceSessionId(c.env.DB, idNum, sessionIdQ);
+    const isHrd = type === 'hrd' || resolvedSessionId != null;
 
-    if (isHrd) {
-      // HRD 회차: 수강생 = course_session_enrollments, 컬럼 = 해당 회차 과제, 점수 = assignment_submissions
+    let lmsCourseId: number | null = null;
+    let students: any[] = [];
+
+    if (isHrd && resolvedSessionId != null) {
+      const sessionRow = await c.env.DB.prepare(
+        'SELECT id, lms_course_id FROM course_sessions WHERE id = ?'
+      ).bind(resolvedSessionId).first<{ id: number; lms_course_id: number | null }>();
+
+      lmsCourseId = sessionRow?.lms_course_id != null && Number(sessionRow.lms_course_id) > 0
+        ? Number(sessionRow.lms_course_id)
+        : null;
+
       const { results: studentsRows } = await c.env.DB.prepare(`
-            SELECT u.id, u.name, u.email, u.phone
-            FROM course_session_enrollments e
-            JOIN users u ON e.user_id = u.id
-            WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled')
-            ORDER BY u.name ASC
-      `).bind(courseId).all();
+        SELECT u.id, u.name, u.email, u.phone
+        FROM course_session_enrollments e
+        JOIN users u ON e.user_id = u.id
+        WHERE e.session_id = ? AND e.status IN ('approved', 'enrolled')
+        ORDER BY u.name ASC
+      `).bind(resolvedSessionId).all();
       students = studentsRows || [];
+    } else {
+      lmsCourseId = idNum;
+      const { results: studentsRows } = await c.env.DB.prepare(`
+        SELECT u.id, u.name, u.email, u.phone
+        FROM enrollments e
+        JOIN users u ON e.user_id = u.id
+        WHERE e.course_id = ? AND e.status = 'approved'
+        ORDER BY u.name ASC
+      `).bind(idNum).all();
+      students = studentsRows || [];
+    }
 
-      const { results: assignmentsRows } = await c.env.DB.prepare(`
-            SELECT id, title, max_score as total_points
+    type GradeItem = {
+      id: string;
+      raw_id: number;
+      category: 'ncs' | 'exam' | 'assignment';
+      title: string;
+      total_points: number;
+      target_score?: number;
+      evaluation_round?: number;
+      planned_date?: string | null;
+      time_limit_minutes: number | null;
+      is_active: boolean;
+    };
+
+    type ScoreDetail = {
+      score: number | null;
+      max: number;
+      is_passed: number | null;
+      status: string | null;
+    };
+
+    const exams: GradeItem[] = [];
+    // itemId -> studentId -> detail
+    const detailMap = new Map<string, Map<number, ScoreDetail>>();
+
+    const setScoreDetail = (itemId: string, studentId: number, detail: ScoreDetail) => {
+      let byStd = detailMap.get(itemId);
+      if (!byStd) {
+        byStd = new Map<number, ScoreDetail>();
+        detailMap.set(itemId, byStd);
+      }
+      const prev = byStd.get(studentId);
+      if (!prev) {
+        byStd.set(studentId, detail);
+        return;
+      }
+      if (detail.score != null && (prev.score == null || detail.score >= prev.score)) {
+        byStd.set(studentId, detail);
+      }
+    };
+
+    // A. NCS 본평가 (ncs_evaluation_plans + ncs_evaluation_results)
+    const ncsCourseIds = Array.from(
+      new Set(
+        [lmsCourseId, resolvedSessionId]
+          .filter((v): v is number => v != null && Number.isFinite(v) && v > 0)
+      )
+    );
+    if (ncsCourseIds.length > 0) {
+      try {
+        const ph = ncsCourseIds.map(() => '?').join(',');
+        const { results: planRows } = await c.env.DB.prepare(`
+          SELECT p.id, p.course_id, p.ncs_unit_id, p.target_score, p.planned_date, p.status,
+                 COALESCE(p.evaluation_round, 1) AS evaluation_round,
+                 u.name AS unit_name
+          FROM ncs_evaluation_plans p
+          LEFT JOIN ncs_units u ON u.id = p.ncs_unit_id
+          WHERE p.course_id IN (${ph})
+            AND (p.status = 'confirmed' OR EXISTS (SELECT 1 FROM ncs_evaluation_results r WHERE r.plan_id = p.id))
+          ORDER BY COALESCE(p.planned_date, '9999-12-31') ASC, COALESCE(p.evaluation_round, 1) ASC, p.id ASC
+        `).bind(...ncsCourseIds).all<any>();
+
+        const plans = planRows || [];
+        if (plans.length > 0) {
+          for (const p of plans) {
+            const round = Number(p.evaluation_round || 1);
+            const roundSuffix = round > 1 ? ` (${round - 1}차 재평가)` : '';
+            const itemId = `ncs:${p.id}`;
+            exams.push({
+              id: itemId,
+              raw_id: Number(p.id),
+              category: 'ncs',
+              title: `${p.unit_name || `NCS 평가 #${p.id}`}${roundSuffix}`,
+              total_points: 100,
+              target_score: p.target_score != null ? Number(p.target_score) : 60,
+              evaluation_round: round,
+              planned_date: p.planned_date || null,
+              time_limit_minutes: null,
+              is_active: true,
+            });
+          }
+          const planIds = plans.map((p: any) => p.id);
+          const pPh = planIds.map(() => '?').join(',');
+          const { results: ncsResRows } = await c.env.DB.prepare(`
+            SELECT plan_id, student_id, score, is_passed, feedback
+            FROM ncs_evaluation_results
+            WHERE plan_id IN (${pPh})
+          `).bind(...planIds).all<any>();
+
+          for (const r of ncsResRows || []) {
+            if (r.score == null) continue;
+            const numScore = Number(r.score);
+            if (!Number.isFinite(numScore)) continue;
+            setScoreDetail(`ncs:${r.plan_id}`, Number(r.student_id), {
+              score: numScore,
+              max: 100,
+              is_passed: r.is_passed != null ? Number(r.is_passed) : null,
+              status: r.is_passed === 1 ? 'passed' : (r.is_passed === 0 ? 'failed' : 'graded'),
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('grades ncs query skipped:', (e as Error)?.message);
+      }
+    }
+
+    // B. 사전평가 / CBT 시험 (exams + exam_submissions)
+    if (lmsCourseId != null) {
+      try {
+        const { results: examsRows } = await c.env.DB.prepare(`
+          SELECT e.id, e.title, e.type, e.time_limit_minutes, e.is_active,
+                 (SELECT SUM(points) FROM exam_questions WHERE exam_id = e.id) AS total_points
+          FROM exams e
+          WHERE e.course_id = ?
+          ORDER BY e.created_at ASC, e.id ASC
+        `).bind(lmsCourseId).all<any>();
+
+        const examList = examsRows || [];
+        if (examList.length > 0) {
+          const examMaxMap = new Map<number, number>();
+          for (const ex of examList) {
+            const maxPts = ex.total_points != null && Number(ex.total_points) > 0 ? Number(ex.total_points) : 100;
+            examMaxMap.set(Number(ex.id), maxPts);
+            exams.push({
+              id: `exam:${ex.id}`,
+              raw_id: Number(ex.id),
+              category: 'exam',
+              title: ex.title || `시험 #${ex.id}`,
+              total_points: maxPts,
+              time_limit_minutes: ex.time_limit_minutes ?? null,
+              is_active: Boolean(ex.is_active),
+            });
+          }
+
+          const examIds = examList.map((ex: any) => ex.id);
+          const ePh = examIds.map(() => '?').join(',');
+          const { results: subRows } = await c.env.DB.prepare(`
+            SELECT exam_id, student_id, total_score, status
+            FROM exam_submissions
+            WHERE exam_id IN (${ePh})
+              AND (total_score IS NOT NULL OR status IN ('submitted', 'graded'))
+            ORDER BY id ASC
+          `).bind(...examIds).all<any>();
+
+          for (const s of subRows || []) {
+            if (s.total_score == null) continue;
+            const numScore = Number(s.total_score);
+            if (!Number.isFinite(numScore)) continue;
+            setScoreDetail(`exam:${s.exam_id}`, Number(s.student_id), {
+              score: numScore,
+              max: examMaxMap.get(Number(s.exam_id)) ?? 100,
+              is_passed: null,
+              status: s.status || 'submitted',
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('grades exam query skipped:', (e as Error)?.message);
+      }
+    }
+
+    // C. 과제 (assignments + assignment_submissions)
+    try {
+      let assignmentsRows: any[] = [];
+      if (isHrd && resolvedSessionId != null) {
+        if (lmsCourseId != null) {
+          const out = await c.env.DB.prepare(`
+            SELECT id, title, max_score AS total_points
+            FROM assignments
+            WHERE session_id = ? OR (course_id = ? AND session_id IS NULL)
+            ORDER BY due_date ASC, id ASC
+          `).bind(resolvedSessionId, lmsCourseId).all<any>();
+          assignmentsRows = out.results || [];
+        } else {
+          const out = await c.env.DB.prepare(`
+            SELECT id, title, max_score AS total_points
             FROM assignments
             WHERE session_id = ?
             ORDER BY due_date ASC, id ASC
-      `).bind(courseId).all();
-      exams = (assignmentsRows || []).map((a: any) => ({
-        id: a.id,
-        title: a.title,
-        total_points: a.total_points ?? 100,
-        time_limit_minutes: null,
-        is_active: true
-      }));
+          `).bind(resolvedSessionId).all<any>();
+          assignmentsRows = out.results || [];
+        }
+      } else if (lmsCourseId != null) {
+        const out = await c.env.DB.prepare(`
+          SELECT id, title, max_score AS total_points
+          FROM assignments
+          WHERE course_id = ?
+          ORDER BY due_date ASC, id ASC
+        `).bind(lmsCourseId).all<any>();
+        assignmentsRows = out.results || [];
+      }
 
-      const { results: subRows } = await c.env.DB.prepare(`
-            SELECT s.assignment_id as exam_id, s.student_id, s.score as total_score, s.status
-            FROM assignment_submissions s
-            JOIN assignments a ON s.assignment_id = a.id
-            WHERE a.session_id = ?
-      `).bind(courseId).all();
-      submissions = subRows || [];
-    } else {
-      // Legacy: 시험 기준 성적표
-      const { results: examsRows } = await c.env.DB.prepare(`
-            SELECT id, title, time_limit_minutes, is_active,
-            (SELECT SUM(points) FROM exam_questions WHERE exam_id = exams.id) as total_points
-            FROM exams
-            WHERE course_id = ?
-            ORDER BY created_at ASC
-      `).bind(courseId).all();
-      exams = examsRows || [];
+      if (assignmentsRows.length > 0) {
+        const assignMaxMap = new Map<number, number>();
+        for (const a of assignmentsRows) {
+          const maxPts = a.total_points != null && Number(a.total_points) > 0 ? Number(a.total_points) : 100;
+          assignMaxMap.set(Number(a.id), maxPts);
+          exams.push({
+            id: `assign:${a.id}`,
+            raw_id: Number(a.id),
+            category: 'assignment',
+            title: a.title || `과제 #${a.id}`,
+            total_points: maxPts,
+            time_limit_minutes: null,
+            is_active: true,
+          });
+        }
 
-      const { results: studentsRows } = await c.env.DB.prepare(`
-            SELECT u.id, u.name, u.email, u.phone
-            FROM enrollments e
-            JOIN users u ON e.user_id = u.id
-            WHERE e.course_id = ? AND e.status = 'approved'
-            ORDER BY u.name ASC
-      `).bind(courseId).all();
-      students = studentsRows || [];
+        const assignIds = assignmentsRows.map((a: any) => a.id);
+        const aPh = assignIds.map(() => '?').join(',');
+        const { results: assignSubRows } = await c.env.DB.prepare(`
+          SELECT assignment_id, student_id, score, status
+          FROM assignment_submissions
+          WHERE assignment_id IN (${aPh})
+        `).bind(...assignIds).all<any>();
 
-      const { results: subRows } = await c.env.DB.prepare(`
-            SELECT s.exam_id, s.student_id, s.total_score, s.status
-            FROM exam_submissions s
-            JOIN exams e ON s.exam_id = e.id
-            WHERE e.course_id = ?
-      `).bind(courseId).all();
-      submissions = subRows || [];
+        for (const s of assignSubRows || []) {
+          if (s.score == null) continue;
+          const numScore = Number(s.score);
+          if (!Number.isFinite(numScore)) continue;
+          setScoreDetail(`assign:${s.assignment_id}`, Number(s.student_id), {
+            score: numScore,
+            max: assignMaxMap.get(Number(s.assignment_id)) ?? 100,
+            is_passed: null,
+            status: s.status || 'graded',
+          });
+        }
+      }
+    } catch (e) {
+      console.warn('grades assignment query skipped:', (e as Error)?.message);
     }
 
     const studentGrades = students.map((std: any) => {
-      const scores: any = {};
+      const scores: Record<string, number | null> = {};
+      const scoreDetails: Record<string, ScoreDetail> = {};
       let totalScore = 0;
+      let maxTotalScore = 0;
+      let normalizedPctSum = 0;
       let itemCount = 0;
 
-      exams.forEach((exam: any) => {
-        const sub = submissions.find((s: any) => s.exam_id === exam.id && s.student_id === std.id) as any;
-        if (sub && sub.total_score != null) {
-          scores[exam.id] = sub.total_score;
-          totalScore += sub.total_score;
+      for (const item of exams) {
+        const detail = detailMap.get(item.id)?.get(Number(std.id));
+        if (detail && detail.score != null) {
+          scores[item.id] = detail.score;
+          scoreDetails[item.id] = detail;
+          totalScore += detail.score;
+          maxTotalScore += item.total_points;
+          normalizedPctSum += item.total_points > 0 ? (detail.score / item.total_points) * 100 : 0;
           itemCount++;
         } else {
-          scores[exam.id] = null;
+          scores[item.id] = null;
+          scoreDetails[item.id] = {
+            score: null,
+            max: item.total_points,
+            is_passed: null,
+            status: null,
+          };
         }
-      });
+      }
 
-      const average = itemCount > 0 ? totalScore / itemCount : 0;
+      const average = itemCount > 0 ? Math.round((normalizedPctSum / itemCount) * 10) / 10 : 0;
 
       return {
         ...std,
         scores,
-        totalScore,
-        average: Math.round(average * 10) / 10
+        scoreDetails,
+        totalScore: Math.round(totalScore * 10) / 10,
+        maxTotalScore,
+        itemCount,
+        average,
       };
     });
 
-    studentGrades.sort((a: any, b: any) => b.totalScore - a.totalScore);
+    studentGrades.sort((a: any, b: any) => {
+      if ((a.itemCount > 0) !== (b.itemCount > 0)) return a.itemCount > 0 ? -1 : 1;
+      if (b.average !== a.average) return b.average - a.average;
+      if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'ko');
+    });
     studentGrades.forEach((std: any, index: number) => {
-      std.rank = index + 1;
+      std.rank = std.itemCount > 0 ? index + 1 : null;
     });
 
     return successResponse(c, {
       exams,
-      students: studentGrades
+      students: studentGrades,
+      session_id: resolvedSessionId,
+      lms_course_id: lmsCourseId,
     });
   } catch (e: any) {
     return errorResponse(c, e.message, 500);
