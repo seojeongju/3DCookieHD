@@ -1162,7 +1162,7 @@ function headerHtml(page: LearnPage, path: string): string {
             <i class="fas ${page.icon}" aria-hidden="true"></i> ${page.kicker}
         </p>
         <h1 class="break-keep text-2xl font-black tracking-tight text-slate-900 sm:text-3xl lg:text-4xl">${page.h1}</h1>
-        <p class="mt-5 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-5 text-[15px] leading-7 text-slate-700 sm:text-base">${page.summary}</p>
+        <p class="aeo-direct-answer mt-5 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-5 text-[15px] leading-7 text-slate-700 sm:text-base">${page.summary}</p>
         <p class="mt-4 text-xs font-bold text-slate-400">${SITE_NAME} 교육팀 · 최종 수정 <time datetime="${MODIFIED}">${MODIFIED.replace(/-/g, '.')}</time></p>`;
     if (page.hero !== 'layers') {
         return `<header class="bento-card mb-6 rounded-[2.5rem] border border-slate-200/60 bg-white/80 p-7 shadow-sm backdrop-blur-md sm:p-10">${text}</header>`;
@@ -1216,6 +1216,7 @@ export function learn3dPrintingHtml(topic: string = ''): string | null {
         getSeoHead(SITE_ORIGIN, {
             ...seo,
             ogType: 'article',
+            speakableSelectors: ['.aeo-direct-answer', 'h1'],
             extraJsonLd: jsonLd(page, path, seo.title, seo.description || plain(page.summary), glossaryKeys),
         }) + learnHeadAssets()
     );

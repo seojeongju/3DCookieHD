@@ -81,6 +81,8 @@ import { adminNcsHtml } from './views/admin_ncs';
 import { adminNcsViewerHtml } from './views/admin_ncs_viewer';
 import { adminNcsUploadHtml } from './views/admin_ncs_upload';
 import { adminSettingsHtml } from './views/admin_settings';
+import { adminSeoHtml } from './views/admin_seo';
+import seoAdmin from './api/seo_admin';
 
 import { adminNcsApprovedHtml, adminNcsApprovedListHtml } from './views/admin_ncs_approved';
 import { adminLmsDashboardHtml } from './views/admin_lms_dashboard';
@@ -145,7 +147,7 @@ import { portfoliosListHtml } from './views/portfolios';
 import { portfolioDetailHtml } from './views/portfolio_detail';
 import { postsListHtml } from './views/posts';
 import { faqPageHtml, type PublicFaq } from './views/faq';
-import { seoGuideHtml } from './views/seo_guides';
+import { seoGuideHtml, type GuideRelatedSession } from './views/seo_guides';
 import { learn3dPrintingHtml } from './views/learn_3d_printing';
 import { renderPrototypeGalleryHtml, type GallerySsrItem } from './views/prototype_gallery';
 import { adminPrototypeGalleryHtml } from './views/admin_prototype_gallery';
@@ -199,6 +201,25 @@ import { ensureAttendanceEnrollmentType } from './utils/attendance_enrollment';
 import { ensureEnrollmentDropColumns } from './utils/enrollment_dropout';
 
 const app = new Hono<{ Bindings: Bindings }>();
+
+async function loadSeoRuntimeSettings(DB: D1Database | undefined): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    if (!DB) return out;
+    try {
+        const res = await DB.prepare(
+            `SELECT key, value FROM site_settings WHERE key IN (
+                'google_site_verification',
+                'naver_site_verification',
+                'bing_site_verification',
+                'ai_train_policy'
+            )`,
+        ).all<{ key: string; value?: string | null }>();
+        for (const row of res.results || []) {
+            if (row?.key && row.value != null) out[row.key] = String(row.value).trim();
+        }
+    } catch { /* ignore */ }
+    return out;
+}
 
 // ============================================
 // 글로벌 미들웨어
@@ -341,10 +362,11 @@ app.use('*', async (c, next) => {
     const cleanedHtml = html
         .replace(/\s*<title>[^<]*<\/title>/i, '')
         .replace(/\s*<meta\s+name=["'](?:description|keywords|robots)["'][^>]*>/gi, '');
+    const seoDb = await loadSeoRuntimeSettings(c.env.DB);
     const seoHead = getSeoHead(canonicalOrigin, seoOptions, {
-        google: c.env.GOOGLE_SITE_VERIFICATION,
-        naver: c.env.NAVER_SITE_VERIFICATION,
-        bing: c.env.BING_SITE_VERIFICATION,
+        google: c.env.GOOGLE_SITE_VERIFICATION || seoDb.google_site_verification,
+        naver: c.env.NAVER_SITE_VERIFICATION || seoDb.naver_site_verification,
+        bing: c.env.BING_SITE_VERIFICATION || seoDb.bing_site_verification,
     });
     c.res = new Response(cleanedHtml.replace('</head>', `    ${seoHead}\n</head>`), {
         status: c.res.status,
@@ -493,25 +515,30 @@ app.get('/llms-full.txt', async (c) => {
     });
 });
 
-app.get('/ai.txt', (c) => {
+app.get('/ai.txt', async (c) => {
     const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
-    return new Response(aiTxt(origin), {
+    const seoDb = await loadSeoRuntimeSettings(c.env.DB);
+    const allowAiTrain = seoDb.ai_train_policy !== 'deny';
+    return new Response(aiTxt(origin, { allowAiTrain }), {
         headers: {
             'Content-Type': 'text/plain; charset=utf-8',
-            'Cache-Control': 'public, max-age=86400',
+            'Cache-Control': 'public, max-age=3600',
         },
     });
 });
 
-// robots.txt (네이버·구글·AI 검색 및 학습 크롤러 정책 — 공개 교육·가이드 전면 허용, 비공개 LMS 차단)
-app.get('/robots.txt', (c) => {
+// robots.txt (네이버·구글·AI 검색 및 학습 크롤러 정책 — site_settings.ai_train_policy 무배포 연동)
+app.get('/robots.txt', async (c) => {
     const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
-    const body = [
+    const seoDb = await loadSeoRuntimeSettings(c.env.DB);
+    const allowAiTrain = seoDb.ai_train_policy !== 'deny';
+    const signal = allowAiTrain ? 'search=yes,ai-train=yes,use=reference' : 'search=yes,ai-train=no,use=reference';
+    const lines = [
         '# 와우쓰리디홍대센터 robots.txt',
         '# 정책 문서: ' + origin + '/ai.txt · LLM 요약: ' + origin + '/llms.txt · 전체 지식: ' + origin + '/llms-full.txt',
         '',
         'User-agent: *',
-        'Content-Signal: search=yes,ai-train=yes,use=reference',
+        'Content-Signal: ' + signal,
         'Allow: /',
         'Disallow: /admin',
         'Disallow: /teacher',
@@ -529,39 +556,77 @@ app.get('/robots.txt', (c) => {
         'Allow: /*?gclid=',
         'Allow: /*?fbclid=',
         '',
-        '# 검색엔진 및 AI 검색·학습 크롤러: 공개 교육·가이드 전면 허용, 비공개 경로 제외',
-        'User-agent: GPTBot',
-        'User-agent: OAI-SearchBot',
-        'User-agent: ChatGPT-User',
-        'User-agent: ClaudeBot',
-        'User-agent: Claude-SearchBot',
-        'User-agent: Claude-User',
-        'User-agent: PerplexityBot',
-        'User-agent: Perplexity-User',
-        'User-agent: Google-Extended',
-        'User-agent: Applebot-Extended',
-        'User-agent: DuckAssistBot',
-        'User-agent: MistralAI-User',
-        'User-agent: Yeti',
-        'User-agent: Daumoa',
-        'Content-Signal: search=yes,ai-train=yes,use=reference',
-        'Allow: /',
-        'Disallow: /admin',
-        'Disallow: /teacher',
-        'Disallow: /student',
-        'Disallow: /api/',
-        'Disallow: /login',
-        'Disallow: /register',
-        'Disallow: /reset-password',
-        '',
+    ];
+    if (allowAiTrain) {
+        lines.push(
+            '# 검색엔진 및 AI 검색·학습 크롤러: 공개 교육·가이드 전면 허용, 비공개 경로 제외',
+            'User-agent: GPTBot',
+            'User-agent: OAI-SearchBot',
+            'User-agent: ChatGPT-User',
+            'User-agent: ClaudeBot',
+            'User-agent: Claude-SearchBot',
+            'User-agent: Claude-User',
+            'User-agent: PerplexityBot',
+            'User-agent: Perplexity-User',
+            'User-agent: Google-Extended',
+            'User-agent: Applebot-Extended',
+            'User-agent: DuckAssistBot',
+            'User-agent: MistralAI-User',
+            'User-agent: Yeti',
+            'User-agent: Daumoa',
+            'Content-Signal: ' + signal,
+            'Allow: /',
+            'Disallow: /admin',
+            'Disallow: /teacher',
+            'Disallow: /student',
+            'Disallow: /api/',
+            'Disallow: /login',
+            'Disallow: /register',
+            'Disallow: /reset-password',
+            '',
+        );
+    } else {
+        lines.push(
+            '# AI 학습 크롤러 차단 (ai-train=no)',
+            'User-agent: GPTBot',
+            'User-agent: ClaudeBot',
+            'User-agent: Google-Extended',
+            'User-agent: Applebot-Extended',
+            'User-agent: CCBot',
+            'Disallow: /',
+            '',
+            '# 검색엔진 및 실시간 AI 검색 봇: 공개 영역 허용, 비공개 경로 제외',
+            'User-agent: OAI-SearchBot',
+            'User-agent: ChatGPT-User',
+            'User-agent: Claude-SearchBot',
+            'User-agent: Claude-User',
+            'User-agent: PerplexityBot',
+            'User-agent: Perplexity-User',
+            'User-agent: DuckAssistBot',
+            'User-agent: MistralAI-User',
+            'User-agent: Yeti',
+            'User-agent: Daumoa',
+            'Content-Signal: ' + signal,
+            'Allow: /',
+            'Disallow: /admin',
+            'Disallow: /teacher',
+            'Disallow: /student',
+            'Disallow: /api/',
+            'Disallow: /login',
+            'Disallow: /register',
+            'Disallow: /reset-password',
+            '',
+        );
+    }
+    lines.push(
         'Sitemap: ' + origin + '/sitemap.xml',
         'Sitemap: ' + origin + '/sitemap-images.xml',
         '',
-    ].join('\n');
-    return new Response(body, {
+    );
+    return new Response(lines.join('\n'), {
         headers: {
             'Content-Type': 'text/plain; charset=utf-8',
-            'Cache-Control': 'public, max-age=86400'
+            'Cache-Control': 'public, max-age=3600'
         }
     });
 });
@@ -636,6 +701,11 @@ app.get('/rss.xml', async (c) => {
     const staticGuides = [
         { path: '/guides/national-support', title: '3D프린팅 국비지원·내일배움카드 가이드', desc: '국민내일배움카드 한도(300~500만원), 자부담(0~55%), 신청 자격 및 5단계 절차 요약.' },
         { path: '/guides/craftsman-license', title: '3D프린터운용기능사·개발산업기사 국가자격증 안내', desc: '3D프린터 국가자격 2종목의 필기·실기 구성과 응시 자격 비교.' },
+        { path: '/guides/ai-3d-modeling', title: 'AI 3D모델링·3D프린팅 실무 가이드', desc: '생성형 AI로 만든 3D 모델 메시 보정, 출력 및 실리콘·레진 양면몰드 복제 워크플로우.' },
+        { path: '/guides/fusion360-modeling', title: 'Fusion 360(퓨전360) 3D모델링 심화 가이드', desc: '파라메트릭 기구설계, 어셈블리, 기능사 실기 대비 및 Blender·SolidWorks 비교.' },
+        { path: '/guides/blender-3d-printing', title: '블렌더(Blender) X 3D프린팅 과정 가이드', desc: '2027 신규 과정 연계 유기적 조형·피규어·3D Print Toolbox STL 오류 보정.' },
+        { path: '/guides/arduino-smart-product', title: '아두이노·3D프린팅 스마트 제품개발 가이드', desc: 'IoT 센서·모터 제어 회로와 맞춤형 3D 기구 외함 설계·시제품 제작 통합 안내.' },
+        { path: '/guides/3d-printing-instructor', title: '3D프린팅 전문교강사 양성·진로 가이드', desc: '방과후·자유학기제·대학·기업 출강 강사 필수 자격 및 NCS 강의 역량 로드맵.' },
         { path: '/guides/small-business', title: '소상공인 3D프린팅 교육 가이드', desc: '쿠키틀·스텐실·몰드·소품 제품화 단기 실습 과정 안내.' },
         { path: '/guides/prototype', title: '3D프린팅 시제품 제작 교육 가이드', desc: '아이디어 설계부터 3D프린팅 출력·후가공까지 시제품 제작 교육.' },
         { path: '/guides/3d-printing', title: '3D프린팅 기초 가이드: 원리·공정·소재·안전', desc: '적층 제조(Additive Manufacturing) 입문 핵심 가이드.' },
@@ -862,6 +932,8 @@ app.get('/sitemap-images.xml', async (c) => {
     pushItem(`${origin}/guides/national-support`, `${origin}/static/og/guide-national-support.jpg`, '국비지원·내일배움카드 가이드');
     pushItem(`${origin}/guides/craftsman-license`, `${origin}/static/og/guide-craftsman-license.jpg`, '3D프린터 국가자격증 가이드');
     pushItem(`${origin}/guides/3d-printing`, `${origin}/static/og/learn-3d-printing.jpg`, '3D프린팅 기초 가이드');
+    pushItem(`${origin}/guides/ai-3d-modeling`, `${origin}/static/og/learn-process.jpg`, 'AI 3D모델링·3D프린팅 실무 가이드');
+    pushItem(`${origin}/guides/arduino-smart-product`, `${origin}/static/og/learn-materials.jpg`, '아두이노·3D프린팅 스마트 제품개발 가이드');
     try {
         if (c.env.DB) {
             const portfolios = await c.env.DB.prepare(`
@@ -1053,6 +1125,7 @@ app.route('/api/consultations', consultations);
 app.route('/api/ncs', ncs);
 app.route('/api/setup', setupApi);
 app.route('/api/analytics', analytics);
+app.route('/api/admin/seo', seoAdmin);
 app.route('/api/home', homeApi);
 app.route('/api/home-popups', homePopupsApi);
 
@@ -1081,6 +1154,7 @@ app.get('/admin', async (c) => {
     return c.redirect('/login?redirect=%2Fadmin', 302);
 });
 app.get('/admin/analytics', (c) => c.html(adminAnalyticsHtml()));
+app.get('/admin/seo', (c) => c.html(adminSeoHtml()));
 app.get('/admin/jobs', (c) => c.html(adminJobsListHtml));
 app.get('/admin/jobseekers', (c) => c.html(adminJobseekersListHtml));
 app.get('/admin/courses', (c) => c.html(adminCoursesMainHtml()));
@@ -1724,6 +1798,30 @@ app.get('/faq', async (c) => {
                 title: '수강 신청은 어떻게 하나요?',
                 answer: '/online-consulting 온라인 상담 또는 전화 02-3144-3137로 희망 과정·센터를 상담한 뒤 등록합니다. 국비 과정은 내일배움카드 발급 여부를 함께 확인합니다.',
             },
+            {
+                title: 'AI로 만든 3D 모델을 바로 3D프린터로 출력할 수 있나요?',
+                answer: '생성형 AI 3D 모델은 열린 면·비다양체·두께 부족 오류가 잦아 리메시와 최소 두께 보정 후 슬라이싱해야 합니다. 자세한 워크플로우와 실리콘 양면몰드 복제는 /guides/ai-3d-modeling 을 확인하세요.',
+            },
+            {
+                title: '퓨전360과 블렌더 중 3D프린팅 입문자는 무엇을 배워야 하나요?',
+                answer: '치수·기구설계·3D프린터운용기능사 실기 대비가 목표라면 Fusion 360(/guides/fusion360-modeling)을, 피규어·캐릭터·자유 곡면 아트토이 제작이 목표라면 Blender(/guides/blender-3d-printing)를 추천합니다.',
+            },
+            {
+                title: '2027 블렌더(Blender) X 3D프린팅 과정도 개설되나요?',
+                answer: '네. 와우쓰리디는 2027 신규 과정으로 블렌더 조형·3D Print Toolbox STL 오류 보정·출력·후가공 통합 과정을 준비·운영합니다. 자세한 내용은 /guides/blender-3d-printing 및 /course-sessions 에서 확인하세요.',
+            },
+            {
+                title: '아두이노와 3D프린팅을 함께 배우는 과정이 있나요?',
+                answer: '네. 센서·모터 제어 회로와 맞춤형 3D 외함 설계·출력을 통합 실습하는 스마트 제품개발 실무과정을 운영합니다. 가이드는 /guides/arduino-smart-product 를 참고하세요.',
+            },
+            {
+                title: '3D프린팅 전문교강사가 되려면 어떤 과정과 자격이 필요한가요?',
+                answer: '국가자격 3D프린터운용기능사 취득과 더불어 다수 장비 유지보수·트러블슈팅·안전교육·교안 작성 실무를 갖춘 전문교강사 과정을 권장합니다. 상세 로드맵은 /guides/3d-printing-instructor 를 보세요.',
+            },
+            {
+                title: '2027년 신규 개강 과정은 어디서 확인하나요?',
+                answer: '2027년 기능사 실기대비·집중문제풀이·퓨전360 심화·전문교강사·블렌더 X 3D프린팅 회차는 /course-sessions 및 /schedule 에서 실시간으로 확인할 수 있습니다.',
+            },
         ];
         const seen = new Set<string>();
         const items: PublicFaq[] = [];
@@ -1889,14 +1987,59 @@ app.get('/guides/3d-printing/:topic', (c) => {
     if (!html) return c.redirect('/guides/3d-printing');
     return c.html(html);
 });
-app.get('/guides/:slug', (c) => {
+const GUIDE_SESSION_KEYWORDS: Record<string, string[]> = {
+    'national-support': ['국비', '3D프린터', '기능사'],
+    'craftsman-license': ['기능사', '운용기능사', '집중문제풀이'],
+    'ai-3d-modeling': ['AI', '몰드', '양면몰드'],
+    'fusion360-modeling': ['퓨전', 'Fusion', '모델링'],
+    'blender-3d-printing': ['블렌더', 'blender', 'Blender'],
+    'arduino-smart-product': ['아두이노', '스마트', '제품개발'],
+    '3d-printing-instructor': ['교강사', '운용실무'],
+    'small-business': ['소상공인', '쿠키틀', '몰드'],
+    prototype: ['스마트', '제품개발', '모델링'],
+};
+
+app.get('/guides/:slug', async (c) => {
     const slug = c.req.param('slug');
     // 통합·정리된 구 URL → 대표 URL
     if (slug === 'free-education') return c.redirect('/guides/national-support', 301);
     if (slug === 'hongdae-3d-printing') return c.redirect('/locations/hongdae', 301);
     if (slug === 'gumi-3d-printing') return c.redirect('/locations/gumi', 301);
     if (slug === 'jeonju-3d-printing') return c.redirect('/locations/jeonju', 301);
-    const html = seoGuideHtml(slug);
+
+    let relatedSessions: GuideRelatedSession[] = [];
+    const keywords = GUIDE_SESSION_KEYWORDS[slug];
+    if (c.env.DB && keywords?.length) {
+        try {
+            const res = await c.env.DB.prepare(`
+                SELECT s.id, a.name as course_name, s.session_number, s.session_name,
+                       s.training_start_date, s.training_end_date, s.status, s.recruitment_status, s.location
+                FROM course_sessions s
+                INNER JOIN approved_courses a ON a.id = s.approved_course_id
+                WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
+                  AND ${sqlWhereEffectiveActive('s')}
+                ORDER BY ${sqlOrderHomeCourses('s')}
+                LIMIT 30
+            `).all<any>();
+            const allRows = applyEffectiveStatusToList((res.results || []) as any) as any[];
+            const matched = allRows.filter((r) => {
+                const hay = `${r.course_name || ''} ${r.session_name || ''}`.toLowerCase();
+                return keywords.some((kw) => hay.includes(kw.toLowerCase()));
+            });
+            relatedSessions = matched.slice(0, 4).map((r) => ({
+                id: Number(r.id),
+                name: sessionDisplayName(r) || `3D프린팅 교육과정 ${r.id}`,
+                startDate: r.training_start_date,
+                endDate: r.training_end_date,
+                status: r.status,
+                location: r.location,
+            }));
+        } catch (e) {
+            console.error('guide related sessions query failed:', e);
+        }
+    }
+
+    const html = seoGuideHtml(slug, relatedSessions);
     if (!html) return c.redirect('/course-sessions');
     return c.html(html);
 });
@@ -2436,6 +2579,11 @@ app.get('/sitemap', (c) => {
                                                                                     <li><a href="/guides/3d-printing/safety" class="text-gray-600 hover:text-blue-600 transition">3D프린팅 안전교육·안전 수칙</a></li>
                                                                                     <li><a href="/guides/national-support" class="text-gray-600 hover:text-blue-600 transition">국비지원·내일배움카드</a></li>
                                                                                     <li><a href="/guides/craftsman-license" class="text-gray-600 hover:text-blue-600 transition">기능사·국가자격</a></li>
+                                                                                    <li><a href="/guides/ai-3d-modeling" class="text-gray-600 hover:text-blue-600 transition">AI 3D모델링·양면몰드</a></li>
+                                                                                    <li><a href="/guides/fusion360-modeling" class="text-gray-600 hover:text-blue-600 transition">Fusion 360 3D모델링 심화</a></li>
+                                                                                    <li><a href="/guides/blender-3d-printing" class="text-gray-600 hover:text-blue-600 transition">Blender X 3D프린팅</a></li>
+                                                                                    <li><a href="/guides/arduino-smart-product" class="text-gray-600 hover:text-blue-600 transition">아두이노 스마트 제품개발</a></li>
+                                                                                    <li><a href="/guides/3d-printing-instructor" class="text-gray-600 hover:text-blue-600 transition">3D프린팅 전문교강사 양성</a></li>
                                                                                     <li><a href="/guides/small-business" class="text-gray-600 hover:text-blue-600 transition">소상공인</a></li>
                                                                                     <li><a href="/guides/prototype" class="text-gray-600 hover:text-blue-600 transition">시제품</a></li>
                                                                                     <li><a href="/locations" class="text-gray-600 hover:text-blue-600 transition">오시는 길(홍대·구미·전주)</a></li>

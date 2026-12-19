@@ -18,17 +18,33 @@ type GuideStep = {
     linkLabel?: string;
 };
 
+export type GuideRelatedSession = {
+    id: number;
+    name: string;
+    startDate?: string | null;
+    endDate?: string | null;
+    status?: string | null;
+    location?: string | null;
+};
+
 type GuidePage = {
     slug: string;
     kicker: string;
     icon: string;
     h1: string;
     lead: string;
+    tldr?: string;
     scopeNote: string;
     banner?: string;
     showCampusStrip?: boolean;
     factRows?: Array<[string, string]>;
     factNote?: string;
+    comparisonTable?: {
+        caption: string;
+        headers: string[];
+        rows: string[][];
+    };
+    sessionKeywords?: string[];
     sections: GuideSection[];
     steps?: GuideStep[];
     links: { href: string; label: string; primary?: boolean }[];
@@ -101,12 +117,342 @@ const campusIconGrid: Infographic = {
 const GUIDE_NAV: Array<{ slug: string; label: string; icon: string }> = [
     { slug: 'national-support', label: '국비지원·내일배움카드', icon: 'fa-landmark' },
     { slug: 'craftsman-license', label: '기능사·국가자격', icon: 'fa-id-badge' },
+    { slug: 'ai-3d-modeling', label: 'AI 3D모델링', icon: 'fa-wand-magic-sparkles' },
+    { slug: 'fusion360-modeling', label: 'Fusion 360 심화', icon: 'fa-drafting-compass' },
+    { slug: 'blender-3d-printing', label: 'Blender 3D프린팅', icon: 'fa-cubes' },
+    { slug: 'arduino-smart-product', label: '아두이노 스마트제품', icon: 'fa-microchip' },
+    { slug: '3d-printing-instructor', label: '전문교강사 양성', icon: 'fa-chalkboard-teacher' },
     { slug: 'small-business', label: '소상공인 활용', icon: 'fa-store' },
-    { slug: 'prototype', label: '시제품 제작', icon: 'fa-drafting-compass' },
+    { slug: 'prototype', label: '시제품 제작', icon: 'fa-screwdriver-wrench' },
     { slug: '3d-printing', label: '3D프린팅 기초', icon: 'fa-lightbulb' },
 ];
 
 const PAGES: Record<string, GuidePage> = {
+    'ai-3d-modeling': {
+        slug: 'ai-3d-modeling',
+        kicker: 'AI · 3D 융합 가이드',
+        icon: 'fa-wand-magic-sparkles',
+        h1: 'AI 3D모델링·3D프린팅, 생성형 AI로 바로 출력할 수 있나요?',
+        lead: '텍스트·이미지 기반 생성형 AI로 만든 3D 메시는 비다양체(Non-manifold)·열린 면·두께 부족 등의 오류가 많아, 보정 및 슬라이싱 검사를 거쳐야 안정적으로 3D프린팅 및 실리콘·레진 양면몰드 복제가 가능합니다.',
+        tldr: '생성형 AI(이미지/텍스트→3D)는 초기 형상 제작 시간을 크게 줄여주지만, 바로 출력하면 실패율이 높습니다. ① AI 초안 생성 → ② 리메시·벽 두께 보정 → ③ 슬라이싱·서포트 검증 → ④ FDM/SLA 출력 및 양면몰드 복제 4단계 워크플로우가 실무 표준입니다.',
+        scopeNote: '생성형 AI 3D 모델링 보정 · 3D프린팅 출력 · 실리콘/레진 양면몰드 실무',
+        showCampusStrip: true,
+        sessionKeywords: ['AI', '몰드', '양면몰드', '소상공인'],
+        factRows: [
+            ['핵심 워크플로우', 'AI 형상 생성 → 메시 보정 → 슬라이싱 → 3D출력/복제'],
+            ['주요 적용 분야', '소품·굿즈 원형, 쿠키틀·스텐실, 실리콘/레진 양면몰드, 빠른 컨셉 시제품'],
+            ['추천 연계 과정', 'AI기반 3D모델 제작·3D프린팅 실리콘·레진 복제(양면몰드) 전문가과정'],
+        ],
+        comparisonTable: {
+            caption: 'AI 3D모델링 방식 vs 전통 CAD/스컬핑 비교',
+            headers: ['구분', '생성형 AI 3D', 'Fusion 360 (CAD)', 'Blender (스컬핑)'],
+            rows: [
+                ['초기 제작 속도', '매우 빠름 (수 분)', '보통 (치수 설계 필요)', '보통~느림 (수작업 조형)'],
+                ['치수 정밀도', '낮음 (보정 필수)', '매우 높음 (±0.1mm급)', '보통 (시각적 비례 중심)'],
+                ['적합한 결과물', '아트 소품·캐릭터 초안·컨셉', '기구 부품·케이스·자격증', '피규어·유기적 형상'],
+                ['3D프린팅 보정 난이도', '높음 (비다양체·두께 검사 필수)', '낮음 (솔리드 바로 출력)', '중간 (리메시·마감 검사)'],
+            ],
+        },
+        steps: [
+            { title: 'AI 3D 초안 생성', text: '프롬프트 또는 참조 이미지로 3D 메시(OBJ/GLB/STL) 초안을 생성합니다.' },
+            { title: '메시 오류 보정 및 리메시', text: '구멍 메우기, 법선 방향 정렬, 최소 벽 두께 확보, 바닥면 평탄화를 수행합니다.' },
+            { title: '슬라이싱 및 출력 테스트', text: 'FDM·SLA 출력 방향과 서포트를 최적화하여 원형을 출력하고 후가공합니다.' },
+            { title: '실리콘·레진 양면몰드 복제', text: '완성된 원형으로 파팅라인 설계 및 실리콘 양면몰드를 제작해 다품종 복제를 진행합니다.' },
+        ],
+        sections: [
+            {
+                id: 'ai-print-ready',
+                h2: 'AI로 만든 3D 모델을 3D프린터로 바로 출력하면 왜 실패하나요?',
+                body: '대부분의 생성형 AI 3D 모델은 시각적 렌더링을 목적으로 생성되기 때문에 내부가 비어 있거나 면이 뒤집힌 비다양체(Non-manifold) 구조, 0.5mm 미만의 얇은 벽, 공중에 떠 있는 미세 파츠를 포함합니다. 슬라이서에 넣기 전에 반드시 메시 수리와 리메시, 최소 두께(FDM 기준 보통 1.2mm 이상) 확보 과정을 거쳐야 안정적으로 출력됩니다.',
+            },
+            {
+                id: 'ai-mold',
+                h2: 'AI 3D모델링과 실리콘·레진 양면몰드는 어떻게 연결되나요?',
+                body: '단품 3D프린팅을 넘어 소량 양산·판매용 굿즈를 제작할 때는 3D프린팅으로 마스터 원형을 출력한 뒤 표면을 후가공(서페이서·사포)하고, 실리콘 양면몰드를 떠서 레진·석고·비누 등으로 복제합니다. 와우쓰리디는 소상공인 특화 과정으로 AI 기반 원형 제작부터 양면몰드 복제까지 전 과정을 실습합니다.',
+            },
+            {
+                id: 'ai-beginner',
+                h2: '3D모델링 경험이 없는 입문자도 AI 3D프린팅을 배울 수 있나요?',
+                body: '가능합니다. 기존에는 캐릭터나 소품 하나를 만드는 데 수 주간의 모델링 숙련이 필요했지만, AI 도구와 기초 보정 기술을 함께 익히면 입문자도 단기간에 출력 가능한 결과물과 포트폴리오를 완성할 수 있습니다.',
+            },
+            {
+                id: 'ai-check',
+                h2: 'AI 3D 결과물을 상업적으로 활용할 때 무엇을 주의해야 하나요?',
+                body: '사용하는 생성형 AI 서비스의 상업적 이용 약관과 학습 데이터·저작권 정책을 반드시 확인해야 합니다. 타인의 상표·캐릭터를 그대로 입력하거나 복제하는 행위는 법적 문제가 될 수 있으므로 자체 아이디어 기반 제작과 후가공 차별화를 권장합니다.',
+            },
+        ],
+        sources: [
+            { label: '고용24 — 국민내일배움카드·직업훈련 과정 검색', href: 'https://www.work24.go.kr' },
+            { label: '와우쓰리디 — 3D프린팅 출력 방식 7가지 비교', href: `${SITE_ORIGIN}/guides/3d-printing/process` },
+        ],
+        links: [
+            { href: '/course-sessions?q=AI', label: 'AI·소상공인 과정 보기', primary: true },
+            { href: '/online-consulting', label: '교육 상담 신청', primary: true },
+            { href: '/guides/blender-3d-printing', label: 'Blender 3D프린팅 가이드' },
+            { href: '/guides/small-business', label: '소상공인 3D프린팅 가이드' },
+            { href: '/guides/prototype', label: '시제품 제작 가이드' },
+        ],
+    },
+    'fusion360-modeling': {
+        slug: 'fusion360-modeling',
+        kicker: 'CAD · 실기 가이드',
+        icon: 'fa-drafting-compass',
+        h1: 'Fusion 360(퓨전360) 3D모델링, 입문·심화·기능사 대비는 어떻게 하나요?',
+        lead: 'Fusion 360은 치수 기반 파라메트릭 설계, 어셈블리, 공차 제어에 강해 3D프린팅 기구설계와 3D프린터운용기능사 실기 작업형의 대표 소프트웨어로 활용됩니다.',
+        tldr: '정확한 치수·조립 공차가 필요한 제품/기구설계나 3D프린터운용기능사 실기 대비가 목표라면 Fusion 360이 가장 유리합니다. 와우쓰리디는 기초 스케치부터 고급심화(파라메트릭·서피스·조립품), 기능사 실기 집중문제풀이까지 단계별 국비지원 과정을 운영합니다.',
+        scopeNote: 'Fusion 360 파라메트릭 설계 · 고급심화 · 3D프린터운용기능사 실기 대비',
+        showCampusStrip: true,
+        sessionKeywords: ['퓨전', 'Fusion', '기능사'],
+        factRows: [
+            ['핵심 강점', '치수 구속·파라메트릭 설계·어셈블리·STL/STEP 내보내기'],
+            ['연계 자격증', '3D프린터운용기능사 실기 작업형, 오토데스크 ACU'],
+            ['운영 과정', '퓨전(Fusion) 3D모델링 고급심화, 기능사 실기대비(주말·평일저녁)'],
+        ],
+        comparisonTable: {
+            caption: '3D프린팅 주요 모델링 소프트웨어 비교 (Fusion 360 vs Blender vs SolidWorks)',
+            headers: ['항목', 'Fusion 360', 'Blender', 'SolidWorks'],
+            rows: [
+                ['주요 설계 방식', '파라메트릭 CAD·서피스·CAM', '메시·스컬핑·애니메이션', '산업용 파라메트릭 CAD'],
+                ['3D프린팅 적합성', '부품·케이스·조립품 최적', '피규어·아트토이·장식 최적', '대규모 기계설계 최적'],
+                ['기능사 실기 활용', '매우 높음 (주력 사용)', '비주류 (치수 도면 불리)', '높음 (기업/학교용)'],
+                ['입문 진입장벽', '낮음~중간', '중간~높음', '중간 (라이선스 비용 높음)'],
+            ],
+        },
+        steps: [
+            { title: '2D 스케치 및 완전 구속', text: '치수·기하 구속조건으로 수정에 강한 파라메트릭 스케치 기초를 익힙니다.' },
+            { title: '솔리드·파라메트릭 피처 설계', text: '돌출·회전·스윕·로프트·쉘·필렛으로 조립 가능한 단품을 모델링합니다.' },
+            { title: '어셈블리 및 공차 설계', text: '조인트로 움직임을 검증하고 3D프린팅 출력 공차(0.2~0.4mm)를 반영합니다.' },
+            { title: 'STL/3MF 출력 및 슬라이싱', text: '메시 품질 설정 후 슬라이서에서 방향·서포트를 잡아 실물 시제품으로 검증합니다.' },
+        ],
+        sections: [
+            {
+                id: 'fusion-vs-blender',
+                h2: 'Fusion 360과 Blender 중 3D프린팅 입문자는 무엇을 배워야 하나요?',
+                body: '도면 치수대로 끼워 맞추는 케이스, 지그, 기계 부품, 그리고 3D프린터운용기능사 실기 합격이 목표라면 Fusion 360을 먼저 배우는 것이 효율적입니다. 반대로 피규어, 캐릭터, 곡면 아트토이 등 자유로운 유기적 형상이 목적이라면 Blender가 더 적합합니다.',
+            },
+            {
+                id: 'fusion-advanced',
+                h2: '고급심화 과정에서는 기초와 무엇이 다른가요?',
+                body: '단순 단품 작도를 넘어 파라미터 테이블을 통한 치수 자동 변경, 복합 곡면(서피스/폼) 설계, 다중 부품 어셈블리 간섭 체크, 3D프린팅 공차 최적화, 도면화 및 실제 출력 검증까지 실무 프로젝트 중심으로 학습합니다.',
+            },
+            {
+                id: 'fusion-license',
+                h2: '3D프린터운용기능사 실기 시험에도 Fusion 360을 쓸 수 있나요?',
+                body: '가능합니다. 공개 도면의 2개 파트를 조립 공차에 맞게 모델링해 STEP·STL·G코드로 저장·출력하는 작업형 시험에서 Fusion 360은 빠른 수정과 직관적인 조인트 검증 기능 덕분에 수험생들이 가장 많이 선택하는 도구 중 하나입니다.',
+            },
+            {
+                id: 'fusion-support',
+                h2: 'Fusion 360 고급심화 과정도 국비지원이 되나요?',
+                body: '개설 회차에 따라 국민내일배움카드(국비지원) 적용이 가능합니다. 지원 비율과 자부담금은 개인 유형과 회차 심사에 따라 다르므로 고용24 공지 및 센터 상담을 통해 확인하세요.',
+            },
+        ],
+        sources: [
+            { label: 'Autodesk Fusion 공식 제품 안내', href: 'https://www.autodesk.com/kr/products/fusion-360/overview' },
+            { label: '큐넷 — 3D프린터운용기능사 출제기준', href: 'https://www.q-net.or.kr/crf005.do?gSite=Q&id=crf00505&jmCd=7785' },
+        ],
+        links: [
+            { href: '/course-sessions?q=퓨전', label: 'Fusion 360 모집 회차', primary: true },
+            { href: '/online-consulting', label: '과정 상담 신청', primary: true },
+            { href: '/guides/craftsman-license', label: '기능사·국가자격 가이드' },
+            { href: '/guides/blender-3d-printing', label: 'Blender 3D프린팅 가이드' },
+            { href: '/guides/national-support', label: '국비지원 가이드' },
+        ],
+    },
+    'blender-3d-printing': {
+        slug: 'blender-3d-printing',
+        kicker: '2027 신규 전략 과정',
+        icon: 'fa-cubes',
+        h1: '블렌더(Blender) X 3D프린팅, 피규어·아트토이 출력 오류를 막으려면?',
+        lead: '오픈소스 3D 제작 툴 Blender는 피규어·캐릭터·아트토이·감성 소품 조형에 강력하지만, 메시 위상과 비다양체 오류를 제대로 검사하지 않으면 3D프린터 출력에 실패하기 쉽습니다.',
+        tldr: '블렌더는 무료·오픈소스이면서 스컬핑·리토폴로지·디테일 표현이 뛰어나 3D프린팅 굿즈 제작에 최적입니다. 출력 성공의 핵심은 3D Print Toolbox로 비다양체(Non-manifold)·겹친 면·벽 두께를 사전 점검하고, 스케일(mm 단위)을 정확히 적용한 뒤 STL/3MF로 내보내는 것입니다.',
+        scopeNote: 'Blender 유기적 모델링·스컬핑 · 3D프린팅 STL 보정 · 피규어/소품 제작',
+        showCampusStrip: true,
+        sessionKeywords: ['블렌더', 'blender', 'Blender'],
+        factRows: [
+            ['연계 신규 과정', '[2027] 블렌더(blender) X 3D프린팅 과정'],
+            ['핵심 도구', 'Blender(Sculpting·Boolean·3D Print Toolbox) + 슬라이서'],
+            ['대표 제작물', '피규어, 아트토이, 미니어처, 인테리어 오브제, 커스텀 소품'],
+        ],
+        comparisonTable: {
+            caption: 'Blender 3D프린팅 출력 시 자주 발생하는 오류와 해결법',
+            headers: ['오류 유형', '발생 원인', '슬라이서 증상', 'Blender 해결 방법'],
+            rows: [
+                ['비다양체 (Non-manifold)', '열린 구멍·중복 면·내부 잔여 면', '슬라이싱 구멍/층 누락', '3D Print Toolbox 검사 → Make Manifold'],
+                ['스케일 오류', '단위(m vs mm) 미일치', '출력물이 1/1000 크기로 축소', 'Ctrl+A Scale 적용 + Export Scale 1000 확인'],
+                ['벽 두께 부족', '얇은 장식·날개·머리카락', '출력 도중 파손/미출력', 'Solidify 모디파이어로 최소 두께 부여'],
+                ['법선(Normal) 반전', '면의 안팎 방향이 뒤집힘', '내부/외부 채움 오작동', 'Edit Mode → Shift+N 법선 재계산'],
+            ],
+        },
+        steps: [
+            { title: '기본 도형 블로킹 및 비례 잡기', text: '레퍼런스 이미지를 바탕으로 전체 실루엣과 실제 출력 크기(mm)를 설계합니다.' },
+            { title: '스컬핑 및 디테일 조형', text: 'DynTopo·Remesh 브러시로 유기적 곡면과 표면 질감을 입힙니다.' },
+            { title: '3D Print Toolbox 오류 점검', text: '비다양체·교차 면·돌출 각도(Overhang)·벽 두께를 검사하고 수리합니다.' },
+            { title: '파츠 분할·STL 내보내기·출력', text: '큰 작품이나 피규어는 연결 핀(Key)과 함께 분할해 출력·후가공합니다.' },
+        ],
+        sections: [
+            {
+                id: 'blender-why',
+                h2: '왜 3D프린팅 제작자들이 Blender를 함께 배우나요?',
+                body: 'CAD 프로그램이 정밀한 직선·원통 기구설계에 강하다면, Blender는 인체·동물·캐릭터·화병·인테리어 오브제처럼 자유로운 곡선과 질감 표현에 압도적인 장점이 있습니다. 또한 완전 무료 오픈소스여서 수료 후에도 소프트웨어 라이선스 부담 없이 창업·굿즈 제작에 활용할 수 있습니다.',
+            },
+            {
+                id: 'blender-stl-fix',
+                h2: '블렌더에서 만든 모델이 슬라이서에서 깨지는 이유는 무엇인가요?',
+                body: '대부분 Apply Scale(Ctrl+A) 누락, Boolean 연산 후 생긴 비다양체 엣지, 겹쳐 있는 내부 메시, 뒤집힌 노멀 방향 때문입니다. 출력용으로 내보내기 전에 3D Print Toolbox 애드온으로 Check All을 실행해 치명적 오류를 0으로 만드는 습관이 필수입니다.',
+            },
+            {
+                id: 'blender-split',
+                h2: '큰 피규어나 복잡한 소품은 어떻게 나눠서 출력하나요?',
+                body: '한 번에 출력하면 서포트 자국이 많이 남고 실패 위험이 커집니다. Boolean으로 머리·몸통·팔·베이스를 분할하고 결합용 핀·홈(공차 0.2~0.3mm)을 만들어 개별 출력하면, 표면 품질을 높이고 도색·조립 작업도 훨씬 쉬워집니다.',
+            },
+            {
+                id: 'blender-2027',
+                h2: '와우쓰리디 2027 블렌더 X 3D프린팅 과정은 어떻게 진행되나요?',
+                body: '기초 인터페이스부터 스컬핑, 3D프린팅 전용 메시 보정, FDM/SLA 출력 및 후가공까지 한 흐름으로 실습합니다. 개강 일정과 지원 여부는 교육과정 목록 및 온라인 상담을 통해 안내합니다.',
+            },
+        ],
+        sources: [
+            { label: 'Blender 공식 매뉴얼 (3D Print Toolbox)', href: 'https://docs.blender.org/manual/en/latest/addons/mesh/3d_print_toolbox.html' },
+            { label: '와우쓰리디 — 3D프린팅 소재 비교 (PLA·레진)', href: `${SITE_ORIGIN}/guides/3d-printing/materials` },
+        ],
+        links: [
+            { href: '/course-sessions?q=블렌더', label: 'Blender 과정 보기', primary: true },
+            { href: '/online-consulting', label: '2027 개강 상담 신청', primary: true },
+            { href: '/guides/ai-3d-modeling', label: 'AI 3D모델링 가이드' },
+            { href: '/guides/fusion360-modeling', label: 'Fusion 360 가이드' },
+            { href: '/portfolios', label: '수강생 포트폴리오' },
+        ],
+    },
+    'arduino-smart-product': {
+        slug: 'arduino-smart-product',
+        kicker: '하드웨어 · IoT 융합',
+        icon: 'fa-microchip',
+        h1: '아두이노와 3D프린팅으로 스마트 제품·IoT 시제품을 만드는 방법은?',
+        lead: '전자회로 제어(아두이노·센서·모터)에 맞춤형 3D설계 외함(케이스·기구물) 출력을 결합하면, 아이디어 단계에서 실제로 작동하는 스마트 하드웨어 시제품을 빠르게 제작할 수 있습니다.',
+        tldr: '스마트 제품개발은 ① 아두이노 회로·코딩 검증 → ② 부품 치수 측정 및 3D 외함 설계(Fusion 360) → ③ 조립 공차·방열/배선 홀 반영 출력 → ④ 통합 조립 및 동작 테스트 순서로 진행합니다. 외함까지 직접 제작하면 외주 비용과 수정 주기를 크게 단축할 수 있습니다.',
+        scopeNote: '아두이노 센서/모터 제어 · 3D 기구 외함 설계 · IoT 스마트 시제품 개발',
+        showCampusStrip: true,
+        sessionKeywords: ['아두이노', '스마트', '제품개발'],
+        factRows: [
+            ['연계 운영 과정', '[2026] 스마트 제품개발을 위한 3D프린팅, 아두이노, 3D설계 실무과정'],
+            ['핵심 역량', '센서·액추에이터 코딩 + 3D 기구/외함 설계 + 출력/조립 검증'],
+            ['추천 대상', '하드웨어 창업 준비자, 메이커, 공학·디자인 전공자, 재직자'],
+        ],
+        comparisonTable: {
+            caption: '스마트 제품개발 시제품 제작 단계별 핵심 요소',
+            headers: ['개발 단계', '사용 도구/기술', '주요 체크포인트', '대표 산출물'],
+            rows: [
+                ['1. 회로·기능 검증', '아두이노(C/C++)·센서·모터', '전압/전류·핀 배선 안정성', '브레드보드 동작 프로토타입'],
+                ['2. 기구·외함 설계', 'Fusion 360·버니어캘리퍼스', '기판 고정 보스·포트 홀·조립 공차', '상/하 케이스 3D CAD 모델'],
+                ['3. 외함 출력·보정', 'FDM/SLA·PLA/PETG/ABS', '발열 내열성·스냅핏 탄성', '실물 하우징 부품'],
+                ['4. 통합 시제품 완성', '납땜·인서트너트·하우징 조립', '내구성·유지보수 분해 편의성', '작동 가능한 최종 시제품'],
+            ],
+        },
+        steps: [
+            { title: '요구 기능 정의 및 회로 구성', text: '온습도·거리·조도 센서, LED, 서보모터 등을 연결해 핵심 기능을 구현합니다.' },
+            { title: '실측 기반 3D 케이스 설계', text: '버니어캘리퍼스로 기판과 단자 치수를 재고, Fusion 360으로 나사 홀·배선 통로를 설계합니다.' },
+            { title: '소재 선정 및 외함 출력', text: '실내용(PLA), 내열·탄성 요구(PETG/ABS) 등 환경에 맞춰 3D프린터로 출력합니다.' },
+            { title: '회로 탑재 및 반복 개선', text: '실제 조립 후 간섭이나 버튼 감도를 확인하고 즉시 재설계·재출력하여 완성도를 높입니다.' },
+        ],
+        sections: [
+            {
+                id: 'arduino-why-3d',
+                h2: '아두이노 개발에 3D프린팅을 함께 배우는 가장 큰 장점은?',
+                body: '아두이노 브레드보드 상태는 검증용에 머무르지만, 맞춤형 3D 케이스와 브래킷을 직접 설계·출력하면 투자 발표·공모전·캡스톤디자인·크라우드펀딩에 바로 활용할 수 있는 완성형 제품(MVP)을 외주 없이 며칠 만에 완성할 수 있습니다.',
+            },
+            {
+                id: 'arduino-examples',
+                h2: '실습에서 어떤 스마트 제품 시제품을 만들 수 있나요?',
+                body: '스마트 조명, 자동 급수·환경 모니터링 화분, 초음파 센서 기반 자동 개폐 장치, IoT 탁상 시계, 소형 로봇 프레임 등 전자 제어와 기구 작동이 결합된 다양한 실무형 시제품 제작에 적용할 수 있습니다.',
+            },
+            {
+                id: 'arduino-tolerance',
+                h2: '전자부품 케이스를 3D로 설계할 때 꼭 지켜야 할 공차는?',
+                body: '기판이 들어가는 포켓과 USB/전원 단자 개구부는 출력 수축을 고려해 일반적으로 편측 0.3~0.5mm 여유를 줍니다. 반복 체결이 필요한 뚜껑은 히트 인서트 너트(황동 너트)와 M3 볼트 구조를 적용하면 내구성이 크게 향상됩니다.',
+            },
+            {
+                id: 'arduino-nonmajor',
+                h2: '전자·코딩 비전공자도 수강할 수 있나요?',
+                body: '가능합니다. 기초 회로 이해와 예제 코드 수정부터 시작해 3D 설계와 출력 조립까지 프로젝트 단위로 단계별 진행하므로 문과·디자인 전공자도 충분히 결과물을 완성할 수 있습니다.',
+            },
+        ],
+        sources: [
+            { label: 'Arduino 공식 문서 (Language & Tutorials)', href: 'https://docs.arduino.cc/' },
+            { label: '와우쓰리디 — 시제품 제작 교육 가이드', href: `${SITE_ORIGIN}/guides/prototype` },
+        ],
+        links: [
+            { href: '/course-sessions?q=아두이노', label: '아두이노 과정 보기', primary: true },
+            { href: '/online-consulting', label: '스마트 제품개발 상담', primary: true },
+            { href: '/guides/fusion360-modeling', label: 'Fusion 360 가이드' },
+            { href: '/guides/prototype', label: '시제품 제작 가이드' },
+            { href: '/prototype-gallery', label: '시제품 제작 사례 보기' },
+        ],
+    },
+    '3d-printing-instructor': {
+        slug: '3d-printing-instructor',
+        kicker: '강사 커리어 · 양성 가이드',
+        icon: 'fa-chalkboard-teacher',
+        h1: '3D프린팅 전문교강사가 되려면 어떤 과정과 자격이 필요한가요?',
+        lead: '학교 방과후·자유학기제, 메이커스페이스, 기업·대학 출강, 국비 직업훈련 교사로 활동하려면 3D프린팅 실무 능력뿐만 아니라 장비 트러블슈팅, 안전교육, 교안 설계 역량이 함께 필요합니다.',
+        tldr: '3D프린팅 전문교강사로 활동하는 가장 확실한 경로는 ① 3D프린터운용기능사 등 국가자격 취득 → ② 장비 유지보수·안전관리·슬라이싱 심화 실무 → ③ 대상별 교안(초·중·고/성인) 및 모의강의 포트폴리오 구축 → ④ 방과후·기관 출강 및 직업훈련교사 도전입니다.',
+        scopeNote: '3D프린팅 전문교강사 양성 · 출강 진로 · NCS 강의 및 안전관리 역량',
+        showCampusStrip: true,
+        sessionKeywords: ['교강사', '강사'],
+        factRows: [
+            ['연계 운영 과정', '[2026] 3D프린팅 전문교강사 및 실무과정 / [2027] 3D프린팅 운용실무 및 전문교강사'],
+            ['핵심 자격·역량', '3D프린터운용기능사, 장비 점검/수리, 법정 안전교육 이해, 교안·실습 지도력'],
+            ['주요 활동처', '초·중·고 방과후/자유학기제, 대학 특강, 메이커스페이스, 기업·공공기관'],
+        ],
+        comparisonTable: {
+            caption: '3D프린팅 강사 활동 유형별 준비 요건 비교',
+            headers: ['활동 유형', '주요 교육 대상', '권장 자격/경력', '핵심 요구 역량'],
+            rows: [
+                ['방과후·자유학기제 강사', '초·중·고등학생', '운용기능사·교강사 수료', '재미있는 예제 교안·안전 지도'],
+                ['메이커스페이스·도서관 강사', '시민·청년·소상공인', '운용기능사·포트폴리오', '다수 장비 동시 운용·트러블슈팅'],
+                ['대학·기업 출강 강사', '대학생·재직자·R&D', 'CAD/실무 경력·시제품 실적', 'Fusion 360·역설계·실무 프로젝트'],
+                ['직업훈련교사 (국비학원)', '구직자·재직자(NCS)', '직업능력개발훈련교사 자격', 'NCS 평가·학사관리·국비 실무'],
+            ],
+        },
+        steps: [
+            { title: '실무 및 국가자격 기반 확보', text: '3D모델링·슬라이싱·출력·후가공 실력을 다지고 3D프린터운용기능사 자격을 취득합니다.' },
+            { title: '장비 관리·안전교육 역량 강화', text: '다수 출력기 동시 세팅, 노즐 막힘·베드 레벨링 트러블슈팅, 환기·보호구 안전 수칙을 숙지합니다.' },
+            { title: '대상별 교안·시범강의 준비', text: '초등·중고등·성인용 1~4차시 교안과 샘플 출력물, 강의 포트폴리오를 제작합니다.' },
+            { title: '기관 출강 및 커리어 확장', text: '방과후·진로체험처·메이커스페이스 출강을 시작으로 대학·기업 특강과 훈련교사로 확장합니다.' },
+        ],
+        sections: [
+            {
+                id: 'inst-needed',
+                h2: '현장에서 3D프린팅 강사에게 가장 많이 요구하는 능력은?',
+                body: '이론 설명보다 수업 시간 중 발생하는 베드 안착 실패, 노즐 막힘, 필라멘트 걸림 같은 돌발 상황을 5분 안에 해결하는 장비 트러블슈팅 능력과, 학습자 안전을 지키는 환기·화상·레진 취급 안전교육 역량이 가장 중요하게 평가됩니다.',
+            },
+            {
+                id: 'inst-license',
+                h2: '자격증이 없으면 3D프린팅 강사로 활동할 수 없나요?',
+                body: '법적으로 모든 출강에 자격증이 필수인 것은 아니지만, 학교·공공기관·교육청 공모에서는 국가기술자격인 3D프린터운용기능사 소지 여부와 전문교강사 과정 수료 이력, 실제 강의 포트폴리오를 핵심 선발 기준으로 삼는 경우가 많습니다.',
+            },
+            {
+                id: 'inst-course',
+                h2: '전문교강사 과정에서는 구체적으로 무엇을 배우나요?',
+                body: '3D모델링·출력 실무 심화와 더불어 다수 3D프린터 세팅 및 유지보수, 삼차원프린팅산업 진흥법 기반 안전 수칙, 차시별 교안 작성법, 실습형 모의강의 피드백 등 실제 현장에 바로 투입할 수 있는 강사 실무를 종합 훈련합니다.',
+            },
+            {
+                id: 'inst-weekday-weekend',
+                h2: '직장인도 주말에 전문교강사 과정을 수강할 수 있나요?',
+                body: '가능합니다. 와우쓰리디는 직장인·이직 준비자도 참여할 수 있도록 주말반(오전/오후) 회차를 중심으로 개설하고 있으며, 최신 회차 일정은 교육과정 목록에서 확인할 수 있습니다.',
+            },
+        ],
+        sources: [
+            { label: '큐넷 — 3D프린터운용기능사 종목 안내', href: 'https://www.q-net.or.kr/crf005.do?gSite=Q&id=crf00505&jmCd=7785' },
+            { label: '와우쓰리디 — 3D프린팅 안전교육·안전 수칙 가이드', href: `${SITE_ORIGIN}/guides/3d-printing/safety` },
+        ],
+        links: [
+            { href: '/course-sessions?q=교강사', label: '전문교강사 과정 보기', primary: true },
+            { href: '/online-consulting', label: '강사 과정 상담 신청', primary: true },
+            { href: '/guides/craftsman-license', label: '3D프린터운용기능사 가이드' },
+            { href: '/guides/3d-printing/safety', label: '안전교육·안전 수칙' },
+            { href: '/education-performance', label: '출강·교육 실적 보기' },
+        ],
+    },
     'national-support': {
         slug: 'national-support',
         kicker: '국비·비용 가이드',
@@ -1002,7 +1348,53 @@ function howToForGuide(page: GuidePage): Record<string, unknown> | null {
     return null;
 }
 
-export function seoGuideHtml(slug: string): string | null {
+function comparisonTableHtml(page: GuidePage): string {
+    const tbl = page.comparisonTable;
+    if (!tbl || !tbl.rows?.length) return '';
+    const thead = tbl.headers.map((h) => `<th class="px-4 py-3 text-left text-xs font-black text-slate-700 whitespace-nowrap">${h}</th>`).join('');
+    const tbody = tbl.rows.map((row) =>
+        `<tr class="border-t border-slate-100 hover:bg-slate-50/70">${row.map((cell, i) =>
+            `<td class="px-4 py-3 text-sm ${i === 0 ? 'font-bold text-slate-900 whitespace-nowrap' : 'text-slate-700 leading-6'}">${cell}</td>`
+        ).join('')}</tr>`
+    ).join('');
+    return `
+        <section class="mb-6 rounded-[2.5rem] border border-slate-200/60 bg-white p-6 shadow-sm sm:p-8" aria-label="${tbl.caption}">
+            <h2 class="mb-3 text-lg font-black tracking-tight text-slate-900">${tbl.caption}</h2>
+            <div class="overflow-x-auto rounded-2xl border border-slate-200/70">
+                <table class="w-full border-collapse text-left">
+                    <thead class="bg-slate-50"><tr>${thead}</tr></thead>
+                    <tbody>${tbody}</tbody>
+                </table>
+            </div>
+        </section>`;
+}
+
+function relatedSessionsHtml(sessions: GuideRelatedSession[], page: GuidePage): string {
+    if (!sessions.length) return '';
+    const cards = sessions.slice(0, 4).map((s) => {
+        const dates = [String(s.startDate || '').slice(0, 10), String(s.endDate || '').slice(0, 10)].filter(Boolean).join(' ~ ');
+        const stLabel = s.status === 'in_progress' ? '진행중' : '모집중';
+        const stCls = s.status === 'in_progress' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700';
+        return `<a href="/course-sessions/${s.id}" class="block rounded-2xl border border-slate-200 bg-slate-50/70 p-4 hover:border-indigo-300 hover:bg-white transition">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${stCls}">${stLabel}</span>
+                ${s.location ? `<span class="text-[11px] font-bold text-slate-500 truncate">${s.location}</span>` : ''}
+            </div>
+            <h3 class="text-sm font-black text-slate-900 line-clamp-2">${s.name.replace(/</g, '&lt;')}</h3>
+            <p class="mt-1.5 text-xs text-slate-500">${dates ? `교육기간 ${dates}` : '일정 상담 안내'}</p>
+        </a>`;
+    }).join('');
+    return `
+        <section class="mt-8 rounded-[2.5rem] border border-indigo-200/60 bg-white p-6 shadow-sm sm:p-8" aria-label="연결된 모집 교육과정">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 class="text-base font-black tracking-tight text-slate-900">이 가이드와 연결된 모집·진행 과정</h2>
+                <a href="/course-sessions" class="text-xs font-bold text-indigo-700 hover:underline">전체 과정 보기 &rarr;</a>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2">${cards}</div>
+        </section>`;
+}
+
+export function seoGuideHtml(slug: string, relatedSessions: GuideRelatedSession[] = []): string | null {
     const page = PAGES[slug];
     if (!page) return null;
 
@@ -1054,7 +1446,8 @@ export function seoGuideHtml(slug: string): string | null {
                                     <i class="fas ${page.icon}"></i> ${page.kicker}
                                 </p>
                                 <h1 class="break-keep text-2xl font-black tracking-tight text-slate-900 sm:text-3xl lg:text-4xl">${page.h1}</h1>
-                                <p class="mt-4 max-w-2xl break-keep text-[15px] leading-7 text-slate-600 sm:text-base">${page.lead}</p>
+                                <p class="aeo-direct-answer mt-4 max-w-2xl break-keep text-[15px] leading-7 text-slate-600 sm:text-base">${page.tldr || page.lead}</p>
+                                ${page.tldr ? `<p class="mt-2 max-w-2xl break-keep text-sm leading-6 text-slate-500">${page.lead}</p>` : ''}
                                 ${modified ? `<p class="mt-3 text-xs font-bold text-slate-400">${SITE_NAME} 교육팀 · 최종 수정 <time datetime="${modified}">${modified.replace(/-/g, '.')}</time></p>` : ''}
                                 <div class="mt-6 flex flex-wrap gap-3">${headerCtas}</div>
                             </div>
@@ -1063,6 +1456,7 @@ export function seoGuideHtml(slug: string): string | null {
 
                         ${bannerHtml}
                         ${factBlockHtml(page)}
+                        ${comparisonTableHtml(page)}
                         ${page.steps?.length && !cards ? stepsTimelineHtml(page.steps) : ''}
 
                         ${
@@ -1071,6 +1465,7 @@ export function seoGuideHtml(slug: string): string | null {
                                 : `<section class="space-y-3" aria-label="자주 묻는 질문">${sectionsAccordionHtml(page.sections)}</section>`
                         }
 
+                        ${relatedSessionsHtml(relatedSessions, page)}
                         ${sourcesHtml(page, modified)}
                         ${relatedLinksHtml(page)}
                         ${page.showCampusStrip ? campusStripHtml() : ''}
@@ -1091,9 +1486,11 @@ export function seoGuideHtml(slug: string): string | null {
             SITE_ORIGIN,
             {
                 ...seo,
+                speakableSelectors: ['.aeo-direct-answer', 'h1'],
                 extraJsonLd: [
                     faqGraphNode(page),
                     articleGraphNode(page, seo.title, seo.description || page.lead, modified),
+                    howToForGuide(page),
                     ...(page.entities ?? []),
                 ].filter(Boolean),
             }

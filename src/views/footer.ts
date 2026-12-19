@@ -56,9 +56,14 @@ export const footerHtml = () => `
                 <a href="/guides/3d-printing" class="hover:text-white transition">3D프린팅 기초</a>
                 <a href="/guides/national-support" class="hover:text-white transition">국비지원</a>
                 <a href="/guides/craftsman-license" class="hover:text-white transition">기능사</a>
+                <a href="/guides/ai-3d-modeling" class="hover:text-white transition">AI 3D모델링</a>
+                <a href="/guides/fusion360-modeling" class="hover:text-white transition">Fusion 360</a>
+                <a href="/guides/blender-3d-printing" class="hover:text-white transition">Blender</a>
                 <a href="/guides/small-business" class="hover:text-white transition">소상공인</a>
                 <a href="/guides/prototype" class="hover:text-white transition">시제품</a>
+                <a href="/faq" class="hover:text-white transition">FAQ</a>
                 <a href="/locations" class="hover:text-white transition">오시는길</a>
+                <a href="/sitemap" class="hover:text-white transition">사이트맵</a>
                 <a href="/terms" class="hover:text-white transition">이용약관</a>
                 <a href="/privacy" class="hover:text-white transition">개인정보처리방침</a>
             </div>

@@ -52,16 +52,17 @@ const OS_RULES: readonly Rule[] = [
 ];
 
 const BOT_NAME_RULES: readonly Rule[] = [
-    { label: '구글', any: ['googlebot', 'google-inspectiontool', 'googleother', 'adsbot-google', 'mediapartners-google'] },
+    { label: '구글', any: ['googlebot', 'google-inspectiontool', 'googleother', 'google-extended', 'adsbot-google', 'mediapartners-google'] },
     { label: '네이버 Yeti', any: ['yeti'] },
     { label: '다음 Daumoa', any: ['daum'] },
     { label: 'Bing', any: ['bingbot', 'bingpreview'] },
     { label: 'OpenAI', any: ['gptbot', 'oai-searchbot', 'chatgpt-user'] },
     { label: 'Anthropic', any: ['claudebot', 'claude-', 'anthropic'] },
-    { label: 'Perplexity', any: ['perplexity'] },
+    { label: 'Perplexity', any: ['perplexity', 'perplexity-user'] },
+    { label: 'Mistral/DuckAI', any: ['mistralai', 'duckassistbot'] },
     { label: 'Meta', any: ['facebookexternalhit', 'meta-externalagent'] },
     { label: '카카오 미리보기', any: ['kakaotalk-scrap'] },
-    { label: 'Apple', any: ['applebot'] },
+    { label: 'Apple', any: ['applebot', 'applebot-extended'] },
     { label: 'SEO 도구', any: ['ahrefs', 'semrush', 'mj12bot', 'dotbot'] },
     { label: '스크립트·모니터링', any: ['python', 'curl', 'wget', 'go-http', 'axios', 'node-fetch', 'okhttp', 'java/', 'httpclient', 'headless', 'lighthouse', 'monitor'] },
 ];
@@ -76,6 +77,10 @@ const SOURCE_RULES: readonly SourceRule[] = [
     { label: 'Claude', group: 'AI 검색', any: ['claude.ai'] },
     { label: 'Gemini', group: 'AI 검색', any: ['gemini.google'] },
     { label: 'Copilot', group: 'AI 검색', any: ['copilot.microsoft'] },
+    { label: 'Grok', group: 'AI 검색', any: ['grok.com', 'x.ai'] },
+    { label: '뤼튼(Wrtn)', group: 'AI 검색', any: ['wrtn.ai'] },
+    { label: 'DeepSeek', group: 'AI 검색', any: ['deepseek.com'] },
+    { label: 'You.com', group: 'AI 검색', any: ['you.com'] },
     { label: '네이버 검색', group: '검색', any: ['search.naver.com'] },
     { label: '네이버 블로그', group: 'SNS·커뮤니티', any: ['blog.naver.com'] },
     { label: '네이버 카페', group: 'SNS·커뮤니티', any: ['cafe.naver.com'] },
@@ -138,6 +143,10 @@ export const SEARCH_ENGINE_RULES: readonly Rule[] = [
     { label: 'Claude', any: ['claude.ai', 'anthropic.com'] },
     { label: 'Gemini', any: ['gemini.google'] },
     { label: 'Copilot', any: ['copilot.microsoft'] },
+    { label: 'Grok', any: ['grok.com', 'x.ai'] },
+    { label: '뤼튼(Wrtn)', any: ['wrtn.ai'] },
+    { label: 'DeepSeek', any: ['deepseek.com'] },
+    { label: 'You.com', any: ['you.com'] },
 ];
 const SEARCH_ENGINE_SQL = caseSql(REF, SEARCH_ENGINE_RULES, '기타 검색');
 const SEARCH_ENGINE_PATTERNS = SEARCH_ENGINE_RULES.flatMap((r) => r.any);
@@ -150,7 +159,7 @@ export const PUBLIC_VISIT_SQL = [
     `w.page_visited NOT LIKE '/admin%'`,
     `w.page_visited NOT LIKE '/teacher%'`,
     `w.page_visited NOT LIKE '/student%'`,
-    `w.page_visited NOT IN ('/robots.txt', '/sitemap.xml', '/sitemap-images.xml', '/llms.txt', '/ai.txt', '/favicon.ico')`,
+    `w.page_visited NOT IN ('/robots.txt', '/sitemap.xml', '/sitemap-images.xml', '/rss.xml', '/llms.txt', '/llms-full.txt', '/ai.txt', '/favicon.ico')`,
     `COALESCE(w.status_code, 200) < 400`,
     `NOT ${BOT_SQL}`,
 ].join(' AND ');

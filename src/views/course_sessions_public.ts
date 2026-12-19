@@ -72,6 +72,11 @@ function topicBadgeHtml(name: string, category?: string | null): string {
     if (/기능사|운용기능사|국가자격/.test(text)) html += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-violet-100 text-violet-700">기능사</span>';
     if (/국비|내일배움|NCS/.test(text)) html += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-emerald-100 text-emerald-700">국비</span>';
     if (/소상공인|쿠키|몰드/.test(text)) html += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-amber-100 text-amber-800">소상공인</span>';
+    if (/\bAI\b|AI기반/i.test(text)) html += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-fuchsia-100 text-fuchsia-700">AI</span>';
+    if (/퓨전|fusion/i.test(text)) html += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-sky-100 text-sky-700">퓨전360</span>';
+    if (/블렌더|blender/i.test(text)) html += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-orange-100 text-orange-700">블렌더</span>';
+    if (/아두이노|스마트 제품/i.test(text)) html += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-cyan-100 text-cyan-700">아두이노</span>';
+    if (/교강사/.test(text)) html += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-indigo-100 text-indigo-700">교강사</span>';
     return html;
 }
 
@@ -169,6 +174,11 @@ export const courseSessionsListTemplate = `
             <div class="flex flex-wrap gap-2">
                 <a href="/guides/national-support" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">국비지원·내일배움카드</a>
                 <a href="/guides/craftsman-license" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">기능사·국가자격</a>
+                <a href="/guides/ai-3d-modeling" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">AI 3D모델링</a>
+                <a href="/guides/fusion360-modeling" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">Fusion 360</a>
+                <a href="/guides/blender-3d-printing" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">Blender</a>
+                <a href="/guides/arduino-smart-product" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">아두이노</a>
+                <a href="/guides/3d-printing-instructor" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">전문교강사</a>
                 <a href="/tomorrow-learning-card" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">내일배움카드 발급</a>
                 <a href="/faq" class="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:border-primary-300 hover:text-primary-700">FAQ</a>
             </div>
@@ -185,6 +195,11 @@ export const courseSessionsListTemplate = `
             <button type="button" onclick="setTopic('기능사')" class="filter-topic px-4 py-2 rounded-full text-sm font-bold border border-slate-200 bg-white text-slate-600 hover:border-primary-400 hover:text-primary-700" data-topic="기능사">3D프린터운용기능사</button>
             <button type="button" onclick="setTopic('국비')" class="filter-topic px-4 py-2 rounded-full text-sm font-bold border border-slate-200 bg-white text-slate-600 hover:border-primary-400 hover:text-primary-700" data-topic="국비">국비·내일배움카드</button>
             <button type="button" onclick="setTopic('소상공인')" class="filter-topic px-4 py-2 rounded-full text-sm font-bold border border-slate-200 bg-white text-slate-600 hover:border-primary-400 hover:text-primary-700" data-topic="소상공인">소상공인</button>
+            <button type="button" onclick="setTopic('AI')" class="filter-topic px-4 py-2 rounded-full text-sm font-bold border border-slate-200 bg-white text-slate-600 hover:border-primary-400 hover:text-primary-700" data-topic="AI">AI·스마트</button>
+            <button type="button" onclick="setTopic('퓨전')" class="filter-topic px-4 py-2 rounded-full text-sm font-bold border border-slate-200 bg-white text-slate-600 hover:border-primary-400 hover:text-primary-700" data-topic="퓨전">퓨전360</button>
+            <button type="button" onclick="setTopic('블렌더')" class="filter-topic px-4 py-2 rounded-full text-sm font-bold border border-slate-200 bg-white text-slate-600 hover:border-primary-400 hover:text-primary-700" data-topic="블렌더">블렌더</button>
+            <button type="button" onclick="setTopic('아두이노')" class="filter-topic px-4 py-2 rounded-full text-sm font-bold border border-slate-200 bg-white text-slate-600 hover:border-primary-400 hover:text-primary-700" data-topic="아두이노">아두이노</button>
+            <button type="button" onclick="setTopic('교강사')" class="filter-topic px-4 py-2 rounded-full text-sm font-bold border border-slate-200 bg-white text-slate-600 hover:border-primary-400 hover:text-primary-700" data-topic="교강사">교강사</button>
         </div>
 
         <div id="sessionsList" class="grid md:grid-cols-2 lg:grid-cols-3 gap-8 min-h-[400px] transition-opacity duration-300">
@@ -215,6 +230,11 @@ export const courseSessionsListTemplate = `
             if (/기능사|운용기능사|국가자격/.test(text)) badges += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-violet-100 text-violet-700">기능사</span>';
             if (/국비|내일배움|NCS/.test(text)) badges += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-emerald-100 text-emerald-700">국비</span>';
             if (/소상공인|쿠키|몰드/.test(text)) badges += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-amber-100 text-amber-800">소상공인</span>';
+            if (/\\bAI\\b|AI기반/i.test(text)) badges += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-fuchsia-100 text-fuchsia-700">AI</span>';
+            if (/퓨전|fusion/i.test(text)) badges += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-sky-100 text-sky-700">퓨전360</span>';
+            if (/블렌더|blender/i.test(text)) badges += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-orange-100 text-orange-700">블렌더</span>';
+            if (/아두이노|스마트 제품/i.test(text)) badges += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-cyan-100 text-cyan-700">아두이노</span>';
+            if (/교강사/.test(text)) badges += '<span class="px-2 py-0.5 text-[10px] font-black rounded-full bg-indigo-100 text-indigo-700">교강사</span>';
             return badges;
         }
 

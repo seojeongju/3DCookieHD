@@ -327,6 +327,10 @@ ${sidebarMobileCss}
                 <i class="fas fa-window-restore w-5 text-[13px] ${activeMenu === 'home-popups' ? 'text-white' : 'text-slate-500 group-hover:text-slate-300'} transition-colors"></i>
                 <span class="text-[13px]">메인 팝업 관리</span>
             </a>
+            <a href="/admin/seo" class="flex items-center pl-9 pr-3 py-1.5 rounded-lg transition-colors duration-150 ${activeMenu === 'seo' ? 'bg-slate-800 text-white' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/60'} group relative">
+                <i class="fas fa-magnifying-glass-chart w-5 text-[13px] ${activeMenu === 'seo' ? 'text-white' : 'text-slate-500 group-hover:text-slate-300'} transition-colors"></i>
+                <span class="text-[13px]">SEO·AEO·GEO 관제</span>
+            </a>
             <a href="/admin/settings" class="flex items-center pl-9 pr-3 py-1.5 rounded-lg transition-colors duration-150 ${activeMenu === 'settings' ? 'bg-slate-800 text-white' : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/60'} group relative">
                 <i class="fas fa-cog w-5 text-[13px] ${activeMenu === 'settings' ? 'text-white' : 'text-slate-500 group-hover:text-slate-300'} transition-colors"></i>
                 <span class="text-[13px]">훈련기관 정보설정</span>

@@ -52,6 +52,11 @@ export const adminAnalyticsHtml = (sidebar = hrdSidebar('analytics')) => `
                                 <button type="button" onclick="setScope('all')" id="scopeBtn-all" class="px-3 py-1.5 rounded-lg transition-all text-slate-600 hover:text-slate-900">전체 요청</button>
                             </div>
 
+                            <a href="/admin/seo" class="px-3.5 py-2 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-700 font-bold hover:bg-indigo-100 transition-all shadow-sm flex items-center gap-2 text-sm">
+                                <i class="fas fa-magnifying-glass-chart"></i>
+                                <span>SEO·GEO 관제</span>
+                            </a>
+
                             <button onclick="refreshCurrentTab()" class="px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-slate-700 font-bold hover:bg-slate-50 hover:text-indigo-600 transition-all shadow-sm flex items-center gap-2 text-sm">
                                 <i class="fas fa-sync-alt text-slate-400"></i>
                                 <span>새로고침</span>

@@ -583,6 +583,41 @@ export const homeHtml = `
                                     <span class="mt-0.5 block text-xs text-gray-500">모델링·출력·후가공</span>
                                 </span>
                             </a>
+                            <a href="/guides/ai-3d-modeling" class="bento-card flex items-start gap-3 rounded-2xl border border-slate-200/60 bg-white p-3.5 hover:border-primary-200 transition">
+                                <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-fuchsia-50 text-fuchsia-600"><i class="fas fa-wand-magic-sparkles text-sm"></i></span>
+                                <span class="min-w-0 text-left">
+                                    <span class="block text-sm font-black tracking-tight text-gray-900">AI 3D모델링</span>
+                                    <span class="mt-0.5 block text-xs text-gray-500">생성형 AI·양면몰드</span>
+                                </span>
+                            </a>
+                            <a href="/guides/fusion360-modeling" class="bento-card flex items-start gap-3 rounded-2xl border border-slate-200/60 bg-white p-3.5 hover:border-primary-200 transition">
+                                <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600"><i class="fas fa-ruler-combined text-sm"></i></span>
+                                <span class="min-w-0 text-left">
+                                    <span class="block text-sm font-black tracking-tight text-gray-900">Fusion 360 심화</span>
+                                    <span class="mt-0.5 block text-xs text-gray-500">기구설계·기능사 대비</span>
+                                </span>
+                            </a>
+                            <a href="/guides/blender-3d-printing" class="bento-card flex items-start gap-3 rounded-2xl border border-slate-200/60 bg-white p-3.5 hover:border-primary-200 transition">
+                                <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600"><i class="fas fa-cubes text-sm"></i></span>
+                                <span class="min-w-0 text-left">
+                                    <span class="block text-sm font-black tracking-tight text-gray-900">Blender 3D프린팅</span>
+                                    <span class="mt-0.5 block text-xs text-gray-500">피규어·STL 오류 보정</span>
+                                </span>
+                            </a>
+                            <a href="/guides/arduino-smart-product" class="bento-card flex items-start gap-3 rounded-2xl border border-slate-200/60 bg-white p-3.5 hover:border-primary-200 transition">
+                                <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-cyan-50 text-cyan-600"><i class="fas fa-microchip text-sm"></i></span>
+                                <span class="min-w-0 text-left">
+                                    <span class="block text-sm font-black tracking-tight text-gray-900">아두이노 스마트제품</span>
+                                    <span class="mt-0.5 block text-xs text-gray-500">IoT 제어·외함 출력</span>
+                                </span>
+                            </a>
+                            <a href="/guides/3d-printing-instructor" class="bento-card flex items-start gap-3 rounded-2xl border border-slate-200/60 bg-white p-3.5 hover:border-primary-200 transition">
+                                <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><i class="fas fa-chalkboard-teacher text-sm"></i></span>
+                                <span class="min-w-0 text-left">
+                                    <span class="block text-sm font-black tracking-tight text-gray-900">전문교강사 양성</span>
+                                    <span class="mt-0.5 block text-xs text-gray-500">출강 진로·NCS 역량</span>
+                                </span>
+                            </a>
                         </nav>
                     </div>
                 </details>
