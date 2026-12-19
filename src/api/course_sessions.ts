@@ -17,6 +17,8 @@ import { sendClassroomPinEmail } from '../utils/email';
 import { syncStudentCompletionStatus } from '../utils/student_journey_status';
 import { DROP_REASONS, recomputeJourneyAfterLeave } from '../utils/enrollment_dropout';
 import { attendanceKindSql } from '../utils/attendance_enrollment';
+import { resolveIndexNowKey, submitIndexNow } from '../utils/indexnow';
+import { SITE_ORIGIN } from '../utils/seo';
 
 const STATUS_VALUES = ['recruiting', 'in_progress', 'completed', 'always_open', 'closed'] as const;
 
@@ -1091,6 +1093,19 @@ app.post('/', authMiddleware, requireAdmin, async (c) => {
       } catch (lmsErr) {
         console.error('Failed to auto-issue dedicated LMS course for session:', lmsErr);
       }
+
+      const isExposed = body.homepage_exposed === undefined ? true : Boolean(body.homepage_exposed);
+      if (isExposed) {
+        const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
+        const notifyUrls = ['/course-sessions', `/course-sessions/${row.id}`, '/sitemap.xml', '/rss.xml'];
+        try {
+          c.executionCtx.waitUntil(
+            resolveIndexNowKey(c.env, DB).then((key) => submitIndexNow(origin, key, notifyUrls))
+          );
+        } catch {
+          // executionCtx가 없는 환경(로컬 테스트 등)에서는 무시
+        }
+      }
     }
 
     return c.json({ success: true, data: row }, 201);
@@ -1326,6 +1341,19 @@ app.put('/:id', authMiddleware, requireAdmin, async (c) => {
         }
       } catch (lmsErr) {
         console.error('Failed to sync dedicated LMS course on update:', lmsErr);
+      }
+
+      const isExposed = body.homepage_exposed === undefined ? true : Boolean(body.homepage_exposed);
+      if (isExposed) {
+        const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
+        const notifyUrls = ['/course-sessions', `/course-sessions/${row.id}`, '/sitemap.xml', '/rss.xml'];
+        try {
+          c.executionCtx.waitUntil(
+            resolveIndexNowKey(c.env, DB).then((key) => submitIndexNow(origin, key, notifyUrls))
+          );
+        } catch {
+          // executionCtx가 없는 환경(로컬 테스트 등)에서는 무시
+        }
       }
     }
 

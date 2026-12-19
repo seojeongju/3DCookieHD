@@ -22,11 +22,11 @@ export const footerHtml = () => `
                 <ul class="space-y-2 text-sm">
                     <li class="flex items-start">
                         <i class="fas fa-envelope mt-1 mr-2 text-primary-500"></i>
-                        <span>wow3d16@naver.com</span>
+                        <span>3dcookiehd@naver.com <span class="text-gray-500">(대표)</span></span>
                     </li>
                     <li class="flex items-start">
                         <i class="fas fa-envelope mt-1 mr-2 text-primary-500"></i>
-                        <span>3dcookiehd@naver.com</span>
+                        <span>wow3d16@naver.com <span class="text-gray-500">(보조)</span></span>
                     </li>
                     <li class="flex items-start">
                         <i class="fas fa-phone mt-1 mr-2 text-primary-500"></i>
@@ -50,7 +50,7 @@ export const footerHtml = () => `
                 <p class="mb-1 break-words">홍대센터: 서울특별시 마포구 독막로 93 4층 (상수동, 상수빌딩)</p>
                 <p class="mb-1 break-words">구미센터: 경상북도 구미시 산호대로 253 606호 (공단동, 구미첨단의료기술타워)</p>
                 <p class="mb-1 break-words">전주센터: 전북 전주시 덕진구 반룡로 109 207호 (팔복동, 테크노빌 A동)</p>
-                <p class="mt-2">&copy; 2025 3D Cookie Hongdae Center. All rights reserved.</p>
+                <p class="mt-2">&copy; ${new Date().getFullYear()} 3D Cookie Hongdae Center. All rights reserved.</p>
             </div>
             <div class="flex flex-wrap justify-center md:justify-end gap-x-6 gap-y-2 shrink-0">
                 <a href="/guides/3d-printing" class="hover:text-white transition">3D프린팅 기초</a>

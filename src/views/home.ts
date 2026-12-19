@@ -1,4 +1,110 @@
 
+import { renderSessionCards, type PublicSessionCard } from './course_sessions_public';
+
+export type HomeSsrReview = {
+    id: number;
+    title?: string | null;
+    content?: string | null;
+    author_name?: string | null;
+    rating?: number | null;
+    created_at?: string | null;
+};
+
+export type HomeSsrStats = {
+    performanceCount: number;
+    portfolioCount: number;
+    approvedCourseCount: number;
+    activeSessionCount: number;
+};
+
+export type HomeSsrData = {
+    courses?: PublicSessionCard[];
+    reviews?: HomeSsrReview[];
+    stats?: HomeSsrStats;
+};
+
+function escHome(value: unknown): string {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function stripHomeHtml(html?: string | null): string {
+    return String(html || '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function maskHomeReviewName(name?: string | null): string {
+    const s = String(name || '').trim();
+    if (!s) return '수강생';
+    if (s.length <= 2) return s.replace(/.$/, '*');
+    return s[0] + '*'.repeat(s.length - 2) + s[s.length - 1];
+}
+
+function homeReviewStars(rating?: number | null): string {
+    const n = Number(rating) || 0;
+    let out = '';
+    for (let i = 1; i <= 5; i++) {
+        out += i <= n ? '<i class="fas fa-star text-amber-400"></i>' : '<i class="far fa-star text-gray-300"></i>';
+    }
+    return out;
+}
+
+function renderHomeStatsBar(stats?: HomeSsrStats): string {
+    if (!stats) return '';
+    return `
+            <div class="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6" aria-label="와우쓰리디 실측 운영 현황">
+                <a href="/education-performance" class="rounded-2xl border border-blue-100 bg-blue-50/70 p-5 text-center hover:shadow-md transition">
+                    <div class="text-2xl sm:text-3xl font-black text-blue-700">${stats.performanceCount.toLocaleString('ko-KR')}+</div>
+                    <div class="mt-1 text-xs sm:text-sm font-bold text-slate-600">기업·대학·직업훈련 실적</div>
+                </a>
+                <a href="/portfolios" class="rounded-2xl border border-indigo-100 bg-indigo-50/70 p-5 text-center hover:shadow-md transition">
+                    <div class="text-2xl sm:text-3xl font-black text-indigo-700">${stats.portfolioCount.toLocaleString('ko-KR')}+</div>
+                    <div class="mt-1 text-xs sm:text-sm font-bold text-slate-600">수강생 포트폴리오</div>
+                </a>
+                <a href="/course-sessions" class="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-5 text-center hover:shadow-md transition">
+                    <div class="text-2xl sm:text-3xl font-black text-emerald-700">${stats.approvedCourseCount.toLocaleString('ko-KR')}종</div>
+                    <div class="mt-1 text-xs sm:text-sm font-bold text-slate-600">승인 3D프린팅 특화 과정</div>
+                </a>
+                <a href="/schedule" class="rounded-2xl border border-violet-100 bg-violet-50/70 p-5 text-center hover:shadow-md transition">
+                    <div class="text-2xl sm:text-3xl font-black text-violet-700">${stats.activeSessionCount.toLocaleString('ko-KR')}건</div>
+                    <div class="mt-1 text-xs sm:text-sm font-bold text-slate-600">현재 모집·진행 회차</div>
+                </a>
+            </div>`;
+}
+
+function renderHomeReviewsSsr(reviews: HomeSsrReview[]): string {
+    if (!reviews.length) {
+        return `<div class="flex justify-center py-12"><div class="inline-block animate-spin rounded-full h-10 w-10 border-2 border-emerald-500 border-t-transparent"></div></div>`;
+    }
+    const cards = reviews.map((r) => {
+        const titleEsc = escHome(r.title || '수강후기');
+        const plain = stripHomeHtml(r.content);
+        const excerpt = escHome(plain.length > 92 ? `${plain.slice(0, 92)}…` : plain);
+        const authorEsc = escHome(maskHomeReviewName(r.author_name));
+        const dateStr = escHome(String(r.created_at || '').slice(0, 10));
+        return `<a href="/reviews" class="review-marquee-item block bg-white rounded-xl border border-emerald-100/80 shadow-sm hover:shadow-md transition px-4 py-3">`
+            + `<div class="flex items-center gap-3 min-w-0">`
+            + `<span class="w-9 h-9 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center flex-shrink-0"><i class="fas fa-user text-sm"></i></span>`
+            + `<div class="min-w-0 flex-1">`
+            + `<div class="flex items-center gap-2 text-[11px] text-gray-400 mb-1">`
+            + `<span class="font-bold text-gray-700 truncate max-w-[120px]">${authorEsc}</span>`
+            + `<span>·</span><span class="truncate">${dateStr}</span><span>·</span>`
+            + `<span class="text-amber-400">${homeReviewStars(r.rating)}</span></div>`
+            + `<p class="text-sm text-gray-700 leading-relaxed truncate"><span class="font-bold text-gray-900 mr-1">${titleEsc}</span>${excerpt}</p>`
+            + `</div></div></a>`;
+    }).join('');
+    if (reviews.length === 1) {
+        return `<div class="flex justify-center">${cards}</div>`;
+    }
+    return `<div class="review-marquee-track">${cards}${cards}</div>`;
+}
+
 export const homeHtml = `
     <!-- 스타일 정의 -->
     <style>
@@ -481,6 +587,7 @@ export const homeHtml = `
                     </div>
                 </details>
             </div>
+            {{HOME_SSR_STATS}}
         </div>
     </section>
 
@@ -491,12 +598,7 @@ export const homeHtml = `
                 <h2 class="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 mb-3 sm:mb-4 tracking-tight">교육 과정</h2>
                 <p class="text-base sm:text-lg md:text-xl text-gray-600">다양한 분야의 전문 교육 프로그램</p>
             </div>
-            <div id="courseList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8" data-home-course-statuses="recruiting,in_progress,recruitment_closed">
-                <!-- 모집중·진행중·모집마감(해당 기간) 전체 — 4열, 행 수 능동 확장 -->
-                <div class="col-span-1 sm:col-span-2 lg:col-span-4 text-center py-12">
-                    <div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
-                </div>
-            </div>
+            {{HOME_SSR_COURSES}}
         </div>
     </section>
 
@@ -567,11 +669,7 @@ export const homeHtml = `
                 <h2 class="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-800 mb-3 sm:mb-4 tracking-tight">수강후기</h2>
                 <p class="text-base sm:text-lg md:text-xl text-gray-600">승인된 수강생 후기를 누구나 확인할 수 있습니다.</p>
             </div>
-            <div id="homeReviewList" class="review-marquee mb-8">
-                <div class="flex justify-center py-12">
-                    <div class="inline-block animate-spin rounded-full h-10 w-10 border-2 border-emerald-500 border-t-transparent"></div>
-                </div>
-            </div>
+            {{HOME_SSR_REVIEWS}}
             <div class="text-center px-2">
                 <a href="/reviews" class="inline-flex items-center justify-center gap-2 w-full min-[360px]:w-auto px-6 sm:px-8 py-3.5 sm:py-4 min-h-[48px] bg-emerald-600 text-white text-sm sm:text-base font-bold rounded-xl hover:bg-emerald-700 transition shadow-lg">
                     수강후기 전체보기 <i class="fas fa-arrow-right"></i>
@@ -692,6 +790,7 @@ export const homeHtml = `
         async function loadCourses(prefetchedList) {
             var container = document.getElementById('courseList');
             if (!container) return;
+            var hasSsrCourses = container.dataset.ssr === '1';
             // 모집중·진행중·모집마감(해당 기간) 과정 전체 — 4열 그리드가 행을 능동 확장
             var HOME_COURSE_MAX = 100;
             try {
@@ -700,6 +799,7 @@ export const homeHtml = `
                     var res = await fetch('/api/course-sessions/public?limit=' + HOME_COURSE_MAX + '&page=1');
                     var result = await res.json();
                     if (!result.success) {
+                        if (hasSsrCourses) return;
                         container.innerHTML = '<div class="col-span-1 sm:col-span-2 lg:col-span-4 text-center py-12"><p class="text-gray-500">과정 목록을 불러오지 못했습니다.</p><button onclick="loadCourses()" class="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700">다시 시도</button></div>';
                         return;
                     }
@@ -715,7 +815,11 @@ export const homeHtml = `
                 }
                 if (list.length > HOME_COURSE_MAX) list = list.slice(0, HOME_COURSE_MAX);
                 if (list.length === 0) {
+                    if (hasSsrCourses) return;
                     container.innerHTML = '<div class="col-span-1 sm:col-span-2 lg:col-span-4 text-center py-12 text-gray-500">등록된 교육 과정이 없습니다.<br><span class="text-sm">관리자에서 회차별로 &#8216;홈페이지 등록&#8217;을 한 과정만 여기에 노출됩니다.</span></div>';
+                    return;
+                }
+                if (hasSsrCourses && list.length <= (parseInt(container.dataset.ssrCount || '0', 10) || 0)) {
                     return;
                 }
                 function statusText(s) {
@@ -905,18 +1009,21 @@ export const homeHtml = `
         async function loadHomeReviews(prefetchedList) {
             var container = document.getElementById('homeReviewList');
             if (!container) return;
+            var hasSsrReviews = container.dataset.ssr === '1';
             try {
                 var list = Array.isArray(prefetchedList) ? prefetchedList : null;
                 if (!list) {
                     var res = await fetch('/api/posts?category=review&status=published&limit=12&sort=created_at&order=DESC');
                     var result = await res.json();
                     if (!result.success) {
+                        if (hasSsrReviews) return;
                         container.innerHTML = '<div class="text-center py-12 text-gray-500">수강후기를 불러오지 못했습니다.</div>';
                         return;
                     }
                     list = result.data || [];
                 }
                 if (list.length === 0) {
+                    if (hasSsrReviews) return;
                     container.innerHTML = '<div class="text-center py-12 text-gray-500">' +
                         '<p class="mb-4">아직 공개된 수강후기가 없습니다.</p>' +
                         '<a href="/reviews" class="text-emerald-600 font-bold hover:underline">수강후기 페이지</a>에서 확인해 주세요.</div>';
@@ -1093,6 +1200,10 @@ export const homeHtml = `
             // Init Hero Slider
             if (document.querySelector('.hero-slide')) {
                 setSlide(0);
+            }
+            var ssrReviewBox = document.getElementById('homeReviewList');
+            if (ssrReviewBox && ssrReviewBox.dataset.ssr === '1') {
+                applyReviewMarqueeConstantSpeed(ssrReviewBox);
             }
         });
 
@@ -1362,3 +1473,24 @@ export const homeHtml = `
         }
     </script>
 `;
+
+/**
+ * 메인 페이지 HTML (SSR 지원).
+ * ssr.courses / ssr.reviews / ssr.stats가 제공되면 서버에서 즉시 HTML로 렌더링합니다.
+ */
+export function renderHomeHtml(ssr?: HomeSsrData): string {
+    const courses = ssr?.courses || [];
+    const reviews = ssr?.reviews || [];
+    const coursesInner = courses.length
+        ? renderSessionCards(courses)
+            + '<div class="col-span-1 sm:col-span-2 lg:col-span-4 flex justify-center mt-4">'
+            + '<a href="/course-sessions" class="inline-flex items-center gap-2 px-8 py-4 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition shadow-lg">전체 과정 보기 <i class="fas fa-arrow-right"></i></a></div>'
+        : '<div class="col-span-1 sm:col-span-2 lg:col-span-4 text-center py-12">'
+            + '<div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div></div>';
+    const coursesBlock = `<div id="courseList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8" data-home-course-statuses="recruiting,in_progress,recruitment_closed" data-ssr="${courses.length ? '1' : '0'}" data-ssr-count="${courses.length}">${coursesInner}</div>`;
+    const reviewsBlock = `<div id="homeReviewList" class="review-marquee mb-8" data-ssr="${reviews.length ? '1' : '0'}">${renderHomeReviewsSsr(reviews)}</div>`;
+    return homeHtml
+        .replace('{{HOME_SSR_STATS}}', renderHomeStatsBar(ssr?.stats))
+        .replace('{{HOME_SSR_COURSES}}', coursesBlock)
+        .replace('{{HOME_SSR_REVIEWS}}', reviewsBlock);
+}

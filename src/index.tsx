@@ -147,12 +147,12 @@ import { postsListHtml } from './views/posts';
 import { faqPageHtml, type PublicFaq } from './views/faq';
 import { seoGuideHtml } from './views/seo_guides';
 import { learn3dPrintingHtml } from './views/learn_3d_printing';
-import { prototypeGalleryHtml } from './views/prototype_gallery';
+import { renderPrototypeGalleryHtml, type GallerySsrItem } from './views/prototype_gallery';
 import { adminPrototypeGalleryHtml } from './views/admin_prototype_gallery';
-import { educationGalleryHtml } from './views/education_gallery';
+import { renderEducationGalleryHtml } from './views/education_gallery';
 import { adminEducationGalleryHtml } from './views/admin_education_gallery';
 import { adminPortfolioGalleryHtml } from './views/admin_portfolio_gallery';
-import { scheduleHtml } from './views/schedule';
+import { renderScheduleHtml, type ScheduleSsrItem } from './views/schedule';
 import { locationsHtml } from './views/locations';
 import { educationPerformanceHtml } from './views/education_performance';
 import { tomorrowLearningCardHtml } from './views/tomorrow_learning_card';
@@ -162,13 +162,15 @@ import { applyEffectiveStatusToList, sqlWhereEffectiveActive, sqlOrderHomeCourse
 import { achievementsHtml } from './views/achievements';
 import { footerHtml } from './views/footer';
 import { navigationHtml } from './views/components/navigation';
-import { homeHtml } from './views/home';
+import { renderHomeHtml, type HomeSsrReview } from './views/home';
 import { layoutHtml } from './views/components/layout';
 import { resetPasswordHtml } from './views/reset_password';
 import {
     buildCourseItemListJsonLd,
     buildReviewsJsonLd,
+    buildSpeakableSpec,
     citationFactBlockHtml,
+    escapeAttr,
     thinPageAeoBlockHtml,
     getSeoHead,
     getSeoOptionsForPath,
@@ -176,6 +178,11 @@ import {
     isTrackingOnlyQuery,
     aiTxt,
     llmsTxt,
+    llmsFullTxt,
+    type LlmsLiveData,
+    PRIMARY_EMAIL,
+    SECONDARY_EMAIL,
+    publicBreadcrumbNavHtml,
     PAGE_LASTMOD,
     PUBLIC_PATHS,
     seoOptionsForPortfolio,
@@ -183,6 +190,7 @@ import {
     SITE_ORIGIN,
     toPlainMeta,
 } from './utils/seo';
+import { resolveIndexNowKey } from './utils/indexnow';
 import { resolveLegacyHrdLmsRedirect } from './utils/lmsEntryUrl';
 import { publicNotFoundHtml } from './views/not_found';
 import { postDetailHtml } from './views/post_detail';
@@ -241,9 +249,11 @@ app.use('*', async (c, next) => {
     c.res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
     c.res.headers.set('X-Frame-Options', 'SAMEORIGIN');
     c.res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
-    // GEO: AI·LLM이 llms.txt·ai.txt를 발견하도록 Link 헤더 제공
+    // GEO: AI·LLM이 llms.txt·llms-full.txt·ai.txt·rss.xml을 발견하도록 Link 헤더 제공
     c.res.headers.append('Link', `<${canonicalOrigin}/llms.txt>; rel="describedby"; type="text/plain"`);
+    c.res.headers.append('Link', `<${canonicalOrigin}/llms-full.txt>; rel="describedby"; type="text/plain"`);
     c.res.headers.append('Link', `<${canonicalOrigin}/ai.txt>; rel="describedby"; type="text/plain"`);
+    c.res.headers.append('Link', `<${canonicalOrigin}/rss.xml>; rel="alternate"; type="application/rss+xml"`);
 
     const contentType = c.res.headers.get('Content-Type') || '';
     if (status >= 400 || !contentType.includes('text/html')) return;
@@ -334,6 +344,7 @@ app.use('*', async (c, next) => {
     const seoHead = getSeoHead(canonicalOrigin, seoOptions, {
         google: c.env.GOOGLE_SITE_VERIFICATION,
         naver: c.env.NAVER_SITE_VERIFICATION,
+        bing: c.env.BING_SITE_VERIFICATION,
     });
     c.res = new Response(cleanedHtml.replace('</head>', `    ${seoHead}\n</head>`), {
         status: c.res.status,
@@ -362,12 +373,122 @@ app.get('/favicon.ico', (c) => {
     });
 });
 
-app.get('/llms.txt', (c) => {
+async function loadLlmsLiveData(DB: D1Database | undefined): Promise<LlmsLiveData | undefined> {
+    if (!DB) return undefined;
+    const updatedDate = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const activeSessions: LlmsLiveData['activeSessions'] = [];
+    const approvedCourses: LlmsLiveData['approvedCourses'] = [];
+    const faqs: Array<{ q: string; a: string }> = [];
+    let performanceCount = 0;
+    let portfolioCount = 0;
+    let approvedCourseCount = 0;
+    let activeSessionCount = 0;
+    let reviewCount = 0;
+
+    try {
+        const sRes = await DB.prepare(`
+            SELECT s.id, a.name as course_name, s.session_number, s.session_name,
+                   s.training_start_date, s.training_end_date, s.status, s.recruitment_status,
+                   s.location, cat.name as category_name
+            FROM course_sessions s
+            INNER JOIN approved_courses a ON a.id = s.approved_course_id
+            LEFT JOIN course_categories cat ON cat.id = a.category_id
+            WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
+              AND ${sqlWhereEffectiveActive('s')}
+            ORDER BY ${sqlOrderHomeCourses('s')}
+            LIMIT 30
+        `).all<any>();
+        const normalized = applyEffectiveStatusToList((sRes.results || []) as any) as any[];
+        for (const r of normalized) {
+            const name = sessionDisplayName(r) || `3D프린팅 교육과정 ${r.id}`;
+            activeSessions.push({
+                id: Number(r.id),
+                name,
+                startDate: r.training_start_date,
+                endDate: r.training_end_date,
+                status: r.status,
+                location: r.location,
+                category: r.category_name,
+            });
+        }
+        activeSessionCount = activeSessions.length;
+    } catch { /* ignore */ }
+
+    try {
+        const cRes = await DB.prepare('SELECT id, name FROM approved_courses ORDER BY id DESC').all<{ id: number; name: string }>();
+        for (const row of cRes.results || []) {
+            if (row?.name) approvedCourses.push({ id: Number(row.id), name: String(row.name).trim() });
+        }
+        approvedCourseCount = approvedCourses.length;
+    } catch { /* ignore */ }
+
+    try {
+        const ep = await DB.prepare('SELECT COUNT(*) AS cnt FROM education_performance').first<{ cnt?: number }>();
+        performanceCount = Number(ep?.cnt || 0);
+    } catch { /* ignore */ }
+
+    try {
+        const pf = await DB.prepare("SELECT COUNT(*) AS cnt FROM student_portfolios WHERE status IS NULL OR status = 'published'").first<{ cnt?: number }>();
+        portfolioCount = Number(pf?.cnt || 0);
+    } catch { /* ignore */ }
+
+    try {
+        const rv = await DB.prepare("SELECT COUNT(*) AS cnt FROM posts WHERE category = 'review' AND status = 'published' AND author_id IS NOT NULL").first<{ cnt?: number }>();
+        reviewCount = Number(rv?.cnt || 0);
+    } catch { /* ignore */ }
+
+    try {
+        const fq = await DB.prepare("SELECT title, content FROM posts WHERE category = 'faq' AND status = 'published' ORDER BY pinned DESC, created_at DESC LIMIT 20").all<{ title?: string; content?: string }>();
+        for (const row of fq.results || []) {
+            const q = htmlToPlainText(row.title);
+            const a = htmlToPlainText(row.content);
+            if (q && a && !a.startsWith('[R2:')) {
+                faqs.push({ q, a });
+            }
+        }
+    } catch { /* ignore */ }
+
+    return {
+        updatedDate,
+        activeSessions,
+        approvedCourses,
+        stats: {
+            performanceCount,
+            portfolioCount,
+            approvedCourseCount,
+            activeSessionCount,
+            reviewCount,
+        },
+        ...(faqs.length ? { faqs } : {}),
+    };
+}
+
+function toRssDate(value?: string | null): string {
+    if (!value) return new Date().toUTCString();
+    const raw = String(value).trim();
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00+09:00` : raw.replace(' ', 'T');
+    const parsed = new Date(iso);
+    return Number.isNaN(parsed.getTime()) ? new Date().toUTCString() : parsed.toUTCString();
+}
+
+app.get('/llms.txt', async (c) => {
     const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
-    return new Response(llmsTxt(origin), {
+    const live = await loadLlmsLiveData(c.env.DB);
+    return new Response(llmsTxt(origin, live), {
         headers: {
             'Content-Type': 'text/plain; charset=utf-8',
-            'Cache-Control': 'public, max-age=86400',
+            'Cache-Control': 'public, max-age=1800',
+        },
+    });
+});
+
+app.get('/llms-full.txt', async (c) => {
+    const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
+    const live = await loadLlmsLiveData(c.env.DB);
+    return new Response(llmsFullTxt(origin, live), {
+        headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=1800',
         },
     });
 });
@@ -382,15 +503,15 @@ app.get('/ai.txt', (c) => {
     });
 });
 
-// robots.txt (네이버·구글·AI 검색 크롤러 정책 — 단일 그룹, 충돌 없음)
+// robots.txt (네이버·구글·AI 검색 및 학습 크롤러 정책 — 공개 교육·가이드 전면 허용, 비공개 LMS 차단)
 app.get('/robots.txt', (c) => {
     const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
     const body = [
         '# 와우쓰리디홍대센터 robots.txt',
-        '# 정책 문서: ' + origin + '/ai.txt · LLM 요약: ' + origin + '/llms.txt',
+        '# 정책 문서: ' + origin + '/ai.txt · LLM 요약: ' + origin + '/llms.txt · 전체 지식: ' + origin + '/llms-full.txt',
         '',
         'User-agent: *',
-        'Content-Signal: search=yes,ai-train=no,use=reference',
+        'Content-Signal: search=yes,ai-train=yes,use=reference',
         'Allow: /',
         'Disallow: /admin',
         'Disallow: /teacher',
@@ -408,31 +529,22 @@ app.get('/robots.txt', (c) => {
         'Allow: /*?gclid=',
         'Allow: /*?fbclid=',
         '',
-        '# 학습 목적 크롤러 (ai-train=no)',
+        '# 검색엔진 및 AI 검색·학습 크롤러: 공개 교육·가이드 전면 허용, 비공개 경로 제외',
         'User-agent: GPTBot',
-        'User-agent: ClaudeBot',
-        'User-agent: Google-Extended',
-        'User-agent: Applebot-Extended',
-        'User-agent: CCBot',
-        'User-agent: Amazonbot',
-        'User-agent: Bytespider',
-        'User-agent: Diffbot',
-        'User-agent: omgili',
-        'User-agent: anthropic-ai',
-        'User-agent: Claude-Web',
-        'User-agent: cohere-ai',
-        'User-agent: MistralAI-Training',
-        'User-agent: meta-externalagent',
-        'User-agent: GoogleOther',
-        'User-agent: Google-CloudVertexBot',
-        'Disallow: /',
-        '',
-        '# 검색·사용자 요청 AI 봇: 공개 영역 허용, 비공개 경로 제외',
         'User-agent: OAI-SearchBot',
         'User-agent: ChatGPT-User',
+        'User-agent: ClaudeBot',
         'User-agent: Claude-SearchBot',
+        'User-agent: Claude-User',
         'User-agent: PerplexityBot',
-        'Content-Signal: search=yes,ai-train=no,use=reference',
+        'User-agent: Perplexity-User',
+        'User-agent: Google-Extended',
+        'User-agent: Applebot-Extended',
+        'User-agent: DuckAssistBot',
+        'User-agent: MistralAI-User',
+        'User-agent: Yeti',
+        'User-agent: Daumoa',
+        'Content-Signal: search=yes,ai-train=yes,use=reference',
         'Allow: /',
         'Disallow: /admin',
         'Disallow: /teacher',
@@ -451,6 +563,139 @@ app.get('/robots.txt', (c) => {
             'Content-Type': 'text/plain; charset=utf-8',
             'Cache-Control': 'public, max-age=86400'
         }
+    });
+});
+
+// RSS 2.0 피드 (네이버 서치어드바이저 RSS 자동 수집 및 AI 검색 최신성 확보)
+app.get('/rss.xml', async (c) => {
+    const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
+    const items: Array<{ title: string; link: string; description: string; pubDate: string; guid: string; category: string }> = [];
+
+    if (c.env.DB) {
+        try {
+            const sRes = await c.env.DB.prepare(`
+                SELECT s.id, a.name as course_name, s.session_number, s.session_name,
+                       s.training_start_date, s.training_end_date, s.location,
+                       COALESCE(s.updated_at, s.created_at) AS modified_at,
+                       cat.name as category_name
+                FROM course_sessions s
+                INNER JOIN approved_courses a ON a.id = s.approved_course_id
+                LEFT JOIN course_categories cat ON cat.id = a.category_id
+                WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
+                  AND ${sqlWhereEffectiveActive('s')}
+                ORDER BY ${sqlOrderHomeCourses('s')}
+                LIMIT 20
+            `).all<any>();
+            for (const row of sRes.results || []) {
+                const name = sessionDisplayName(row) || `3D프린팅 교육과정 ${row.id}`;
+                const start = String(row.training_start_date || '').slice(0, 10);
+                const end = String(row.training_end_date || '').slice(0, 10);
+                const period = start && end ? `교육기간 ${start} ~ ${end}.` : '';
+                const loc = row.location ? ` 교육장소: ${row.location}.` : '';
+                const link = `${origin}/course-sessions/${row.id}`;
+                items.push({
+                    title: name,
+                    link,
+                    description: `${name}. ${period}${loc} 와우쓰리디홍대센터에서 일정과 국비지원 여부를 확인하세요.`,
+                    pubDate: toRssDate(row.modified_at || row.training_start_date),
+                    guid: link,
+                    category: row.category_name || '교육과정',
+                });
+            }
+        } catch (e) {
+            console.error('rss sessions query failed:', e);
+        }
+
+        try {
+            const pRes = await c.env.DB.prepare(`
+                SELECT id, title, content, category, COALESCE(updated_at, created_at) AS modified_at
+                FROM posts
+                WHERE status = 'published'
+                  AND category IN ('notice', 'news', 'event')
+                ORDER BY id DESC
+                LIMIT 15
+            `).all<any>();
+            for (const row of pRes.results || []) {
+                const link = `${origin}/posts/${row.id}`;
+                const title = String(row.title || `공지사항 ${row.id}`).trim();
+                const desc = toPlainMeta(htmlToPlainText(row.content || title), 220);
+                items.push({
+                    title,
+                    link,
+                    description: desc || title,
+                    pubDate: toRssDate(row.modified_at),
+                    guid: link,
+                    category: row.category || 'notice',
+                });
+            }
+        } catch (e) {
+            console.error('rss posts query failed:', e);
+        }
+    }
+
+    const staticGuides = [
+        { path: '/guides/national-support', title: '3D프린팅 국비지원·내일배움카드 가이드', desc: '국민내일배움카드 한도(300~500만원), 자부담(0~55%), 신청 자격 및 5단계 절차 요약.' },
+        { path: '/guides/craftsman-license', title: '3D프린터운용기능사·개발산업기사 국가자격증 안내', desc: '3D프린터 국가자격 2종목의 필기·실기 구성과 응시 자격 비교.' },
+        { path: '/guides/small-business', title: '소상공인 3D프린팅 교육 가이드', desc: '쿠키틀·스텐실·몰드·소품 제품화 단기 실습 과정 안내.' },
+        { path: '/guides/prototype', title: '3D프린팅 시제품 제작 교육 가이드', desc: '아이디어 설계부터 3D프린팅 출력·후가공까지 시제품 제작 교육.' },
+        { path: '/guides/3d-printing', title: '3D프린팅 기초 가이드: 원리·공정·소재·안전', desc: '적층 제조(Additive Manufacturing) 입문 핵심 가이드.' },
+    ];
+    for (const g of staticGuides) {
+        const link = `${origin}${g.path}`;
+        items.push({
+            title: g.title,
+            link,
+            description: g.desc,
+            pubDate: toRssDate(PAGE_LASTMOD[g.path] || '2026-12-15'),
+            guid: link,
+            category: '학습 가이드',
+        });
+    }
+
+    const itemsXml = items.map((item) => [
+        '    <item>',
+        `      <title>${escapeXml(item.title)}</title>`,
+        `      <link>${escapeXml(item.link)}</link>`,
+        `      <guid isPermaLink="true">${escapeXml(item.guid)}</guid>`,
+        `      <description>${escapeXml(item.description)}</description>`,
+        `      <category>${escapeXml(item.category)}</category>`,
+        `      <pubDate>${escapeXml(item.pubDate)}</pubDate>`,
+        '    </item>',
+    ].join('\n')).join('\n');
+
+    const xml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+        '  <channel>',
+        '    <title>와우쓰리디홍대센터 — 3D프린팅 교육·국비지원·공지</title>',
+        `    <link>${escapeXml(origin + '/')}</link>`,
+        `    <atom:link href="${escapeXml(origin + '/rss.xml')}" rel="self" type="application/rss+xml" />`,
+        '    <description>홍대·구미·전주 와우쓰리디의 AI 3D모델링·3D프린팅 국비지원 모집 과정, 공지사항 및 학습 가이드 RSS 피드입니다.</description>',
+        '    <language>ko</language>',
+        `    <lastBuildDate>${escapeXml(new Date().toUTCString())}</lastBuildDate>`,
+        itemsXml,
+        '  </channel>',
+        '</rss>',
+    ].join('\n');
+
+    return new Response(xml, {
+        headers: {
+            'Content-Type': 'application/rss+xml; charset=utf-8',
+            'Cache-Control': 'public, max-age=1800',
+        },
+    });
+});
+
+// IndexNow 검증 키 파일 서빙 (기존 robots/llms/ai.txt 라우트 이후 등록)
+app.get('/:keyFile{[a-zA-Z0-9-]{8,128}\\.txt}', async (c, next) => {
+    const reqKey = c.req.param('keyFile').replace(/\.txt$/, '');
+    const activeKey = await resolveIndexNowKey(c.env, c.env.DB);
+    if (reqKey !== activeKey) return next();
+    return new Response(activeKey, {
+        headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=86400',
+        },
     });
 });
 
@@ -1076,10 +1321,13 @@ async function loadSessionDetailFacts(DB: D1Database | undefined, id: number) {
     if (!DB) return {};
     try {
         const row = await DB.prepare(`
-            SELECT s.status, s.recruitment_status, s.training_start_date, s.training_end_date,
+            SELECT s.approved_course_id, s.session_number, s.session_name,
+                   s.status, s.recruitment_status, s.training_start_date, s.training_end_date,
                    s.instructor_name, s.location, s.days_of_week, s.target_audience,
                    s.training_time_start, s.training_time_end, s.course_detail_description,
-                   a.name as course_name, a.total_hours, cat.name as category_name
+                   s.main_slide_image_url, s.course_list_image_url,
+                   s.syllabus_exposure, s.url_plan, s.url_detail_plan,
+                   a.name as course_name, a.total_hours, a.total_days, cat.name as category_name
             FROM course_sessions s
             INNER JOIN approved_courses a ON a.id = s.approved_course_id
             LEFT JOIN course_categories cat ON cat.id = a.category_id
@@ -1087,8 +1335,50 @@ async function loadSessionDetailFacts(DB: D1Database | undefined, id: number) {
         `).bind(id).first<Record<string, any>>();
         if (!row) return {};
         const [normalized] = applyEffectiveStatusToList([row as any]);
+        const ncsCurriculum: Array<{ type: string; name: string; codes: string[] }> = [];
+        if (row.approved_course_id) {
+            try {
+                const latestReg = await DB.prepare(`
+                    SELECT id FROM ncs_approved_registrations
+                    WHERE approved_course_id = ?
+                    ORDER BY id DESC LIMIT 1
+                `).bind(row.approved_course_id).first<{ id: number }>();
+                if (latestReg?.id) {
+                    const currRes = await DB.prepare(`
+                        SELECT type, name, ability_units_json
+                        FROM ncs_approved_curriculum
+                        WHERE registration_id = ?
+                        ORDER BY sort_order ASC, id ASC
+                        LIMIT 30
+                    `).bind(latestReg.id).all<{ type?: string | null; name?: string | null; ability_units_json?: string | null }>();
+                    for (const cr of currRes.results || []) {
+                        const cleanName = String(cr.name || '').trim();
+                        if (!cleanName) continue;
+                        let codes: string[] = [];
+                        if (cr.ability_units_json) {
+                            try {
+                                const parsed = JSON.parse(cr.ability_units_json);
+                                if (Array.isArray(parsed)) {
+                                    codes = parsed.map((c) => String(c || '').trim()).filter(Boolean).slice(0, 8);
+                                }
+                            } catch { /* ignore */ }
+                        }
+                        ncsCurriculum.push({
+                            type: String(cr.type || 'non_ncs'),
+                            name: cleanName,
+                            codes,
+                        });
+                    }
+                }
+            } catch { /* ignore */ }
+        }
+        const syllabusUrl = String(row.syllabus_exposure || '') === 'expose'
+            ? (String(row.url_plan || row.url_detail_plan || '').trim() || null)
+            : null;
         return {
             courseName: row.course_name,
+            sessionNumber: row.session_number,
+            sessionName: row.session_name,
             categoryName: row.category_name,
             status: (normalized as any)?.status ?? row.status,
             startDate: row.training_start_date,
@@ -1096,11 +1386,15 @@ async function loadSessionDetailFacts(DB: D1Database | undefined, id: number) {
             location: row.location,
             instructorName: row.instructor_name,
             totalHours: row.total_hours,
+            totalDays: row.total_days,
             timeStart: row.training_time_start,
             timeEnd: row.training_time_end,
             daysOfWeek: row.days_of_week,
             targetAudience: row.target_audience,
             detailDescription: row.course_detail_description,
+            imageUrl: row.main_slide_image_url || row.course_list_image_url || null,
+            syllabusUrl,
+            ncsCurriculum,
         };
     } catch (e) {
         console.error('session detail SSR facts failed:', e);
@@ -1453,8 +1747,90 @@ app.get('/faq', async (c) => {
         ]));
     }
 });
-app.get('/prototype-gallery', (c) => c.html(prototypeGalleryHtml));
-app.get('/schedule', (c) => c.html(scheduleHtml));
+async function loadGallerySsrItems(
+    DB: D1Database | undefined,
+    category: 'prototype' | 'education_photo',
+    limit = 16,
+): Promise<{ items: GallerySsrItem[]; totalCount: number }> {
+    if (!DB) return { items: [], totalCount: 0 };
+    try {
+        const [cntRes, listRes] = await Promise.allSettled([
+            DB.prepare("SELECT COUNT(*) AS cnt FROM posts WHERE category = ? AND status = 'published'")
+                .bind(category)
+                .first<{ cnt?: number }>(),
+            DB.prepare(`
+                SELECT p.id, p.title, p.content, p.images, p.created_at,
+                       COALESCE(p.author_name, u.name) AS author_name
+                FROM posts p
+                LEFT JOIN users u ON p.author_id = u.id
+                WHERE p.category = ? AND p.status = 'published'
+                ORDER BY p.id DESC
+                LIMIT ?
+            `).bind(category, limit).all<any>(),
+        ]);
+        const totalCount = cntRes.status === 'fulfilled' ? Number(cntRes.value?.cnt || 0) : 0;
+        const rows = listRes.status === 'fulfilled' ? (listRes.value.results || []) : [];
+        const items: GallerySsrItem[] = rows.map((r: any) => {
+            let imageUrl: string | null = null;
+            if (r.images) {
+                try {
+                    const arr = typeof r.images === 'string' ? JSON.parse(r.images) : r.images;
+                    if (Array.isArray(arr) && arr.length > 0 && arr[0]) {
+                        imageUrl = String(arr[0]).trim();
+                    }
+                } catch { /* ignore */ }
+            }
+            if (!imageUrl && r.content) {
+                const m = String(r.content).match(/<img[^>]+src=["']([^"']+)["']/i);
+                if (m?.[1]) imageUrl = m[1].trim();
+            }
+            const plain = htmlToPlainText(r.content || '');
+            const excerpt = plain && !plain.startsWith('[R2:') ? plain.slice(0, 90) : null;
+            return {
+                id: Number(r.id),
+                title: String(r.title || (category === 'prototype' ? '시제품 제작 사례' : '교육 현장 사진')).trim(),
+                imageUrl,
+                authorName: r.author_name ? String(r.author_name).trim() : null,
+                dateText: r.created_at ? String(r.created_at).slice(0, 10) : null,
+                excerpt,
+            };
+        });
+        return { items, totalCount };
+    } catch (e) {
+        console.error(`gallery SSR (${category}) failed:`, e);
+        return { items: [], totalCount: 0 };
+    }
+}
+
+app.get('/prototype-gallery', async (c) => {
+    const { items, totalCount } = await loadGallerySsrItems(c.env.DB, 'prototype', 16);
+    return c.html(renderPrototypeGalleryHtml(items, totalCount));
+});
+app.get('/schedule', async (c) => {
+    let rows: ScheduleSsrItem[] = [];
+    if (c.env.DB) {
+        try {
+            const res = await c.env.DB.prepare(`
+                SELECT s.id, a.name as course_name, cat.name as category,
+                       s.session_number, s.session_name, s.status, s.recruitment_status,
+                       s.training_start_date as start_date, s.training_end_date as end_date,
+                       s.training_time_start as start_time, s.training_time_end as end_time,
+                       s.days_of_week, s.target_audience
+                FROM course_sessions s
+                INNER JOIN approved_courses a ON a.id = s.approved_course_id
+                LEFT JOIN course_categories cat ON cat.id = a.category_id
+                WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
+                  AND ${sqlWhereEffectiveActive('s')}
+                ORDER BY ${sqlOrderHomeCourses('s')}
+                LIMIT 40
+            `).all<any>();
+            rows = applyEffectiveStatusToList((res.results || []) as any) as ScheduleSsrItem[];
+        } catch (e) {
+            console.error('schedule SSR query failed:', e);
+        }
+    }
+    return c.html(renderScheduleHtml(rows));
+});
 app.get('/locations', async (c) => {
     let appKey = (c.env.KAKAO_MAP_APPKEY && typeof c.env.KAKAO_MAP_APPKEY === 'string') ? c.env.KAKAO_MAP_APPKEY.trim() : '';
     if (!appKey) {
@@ -1658,20 +2034,107 @@ app.get('/api', (c) => {
 // ============================================
 // 메인 페이지
 // ============================================
-app.get('/', (c) => {
+app.get('/', async (c) => {
+    let courses: PublicSessionCard[] = [];
+    let reviews: HomeSsrReview[] = [];
+    let stats: { performanceCount: number; portfolioCount: number; approvedCourseCount: number; activeSessionCount: number } | undefined;
+
+    if (c.env.DB) {
+        const [courseRes, reviewRes, perfRes, portRes, appCourseRes, activeCntRes] = await Promise.allSettled([
+            c.env.DB.prepare(`
+                SELECT
+                    'session' as source,
+                    s.id,
+                    a.name as course_name,
+                    cat.name as category_name,
+                    s.status,
+                    s.recruitment_status,
+                    s.training_start_date,
+                    s.training_end_date,
+                    s.instructor_name,
+                    COALESCE(NULLIF(TRIM(s.course_list_image_url), ''), NULLIF(TRIM(s.main_slide_image_url), ''), '/static/course_placeholder.svg') as image_url,
+                    s.session_number,
+                    s.session_name
+                FROM course_sessions s
+                INNER JOIN approved_courses a ON a.id = s.approved_course_id
+                LEFT JOIN course_categories cat ON cat.id = a.category_id
+                WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
+                  AND ${sqlWhereEffectiveActive('s')}
+                ORDER BY ${sqlOrderHomeCourses('s')}
+                LIMIT 12
+            `).all<any>(),
+            c.env.DB.prepare(`
+                SELECT p.id, p.title, p.content, p.rating, p.created_at,
+                       COALESCE(u.name, p.author_name) AS author_name
+                FROM posts p
+                LEFT JOIN users u ON p.author_id = u.id
+                WHERE p.category = 'review' AND p.status = 'published' AND p.author_id IS NOT NULL
+                ORDER BY p.created_at DESC, p.id DESC
+                LIMIT 6
+            `).all<HomeSsrReview>(),
+            c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM education_performance').first<{ cnt?: number }>(),
+            c.env.DB.prepare("SELECT COUNT(*) AS cnt FROM student_portfolios WHERE status IS NULL OR status = 'published'").first<{ cnt?: number }>(),
+            c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM approved_courses').first<{ cnt?: number }>(),
+            c.env.DB.prepare(`
+                SELECT COUNT(*) AS cnt FROM course_sessions s
+                WHERE (s.homepage_exposed = 1 OR s.homepage_exposed IS NULL)
+                  AND ${sqlWhereEffectiveActive('s')}
+            `).first<{ cnt?: number }>(),
+        ]);
+
+        if (courseRes.status === 'fulfilled') {
+            courses = applyEffectiveStatusToList((courseRes.value.results || []) as any) as PublicSessionCard[];
+        }
+        if (reviewRes.status === 'fulfilled') {
+            reviews = (reviewRes.value.results || []) as HomeSsrReview[];
+        }
+        stats = {
+            performanceCount: perfRes.status === 'fulfilled' ? Number(perfRes.value?.cnt || 0) : 0,
+            portfolioCount: portRes.status === 'fulfilled' ? Number(portRes.value?.cnt || 0) : 0,
+            approvedCourseCount: appCourseRes.status === 'fulfilled' ? Number(appCourseRes.value?.cnt || 0) : 0,
+            activeSessionCount: activeCntRes.status === 'fulfilled' ? Number(activeCntRes.value?.cnt || 0) : 0,
+        };
+    }
+
+    const homeFaqs = [
+        {
+            q: '3D프린팅 국비지원은 어떻게 신청하나요?',
+            a: '고용24에서 국민내일배움카드를 발급받은 뒤 와우쓰리디 홍대·구미·전주센터의 모집 회차에 신청하면 됩니다. 상담 전화 02-3144-3137.',
+        },
+        {
+            q: '3D프린팅 국비지원은 완전 무료인가요?',
+            a: '완전 무료를 단정할 수 없습니다. 국민내일배움카드(5년 300만 원 한도, 특정 대상 최대 500만 원) 적용 시 일반 훈련 기준 자기부담금 0~55%는 회차·개인 심사 결과에 따릅니다.',
+        },
+        {
+            q: '3D프린터운용기능사 실기 대비 과정도 있나요?',
+            a: '네. 주말반·평일저녁반·집중문제풀이 회차를 상시 운영하며, Fusion 360 기반 모델링·슬라이싱·출력 작업형 실습을 집중 지도합니다.',
+        },
+        {
+            q: 'AI 3D모델링이나 블렌더·아두이노 과정도 배울 수 있나요?',
+            a: '네. AI 기반 3D모델 제작 및 실리콘 양면몰드 과정, Fusion 360 심화, Blender X 3D프린팅, 아두이노 스마트 제품개발, 전문교강사 과정까지 운영합니다.',
+        },
+    ];
+    const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
+    const speakableLd = `<script type="application/ld+json">${JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'WebPage',
+        url: `${origin}/`,
+        speakable: buildSpeakableSpec(['.aeo-direct-answer', 'h1']),
+    }).replace(/</g, '\\u003c')}</script>`;
+
     return c.html(layoutHtml(
         '4차산업 3D프린팅 교육 전문',
-        `${homeHtml}
+        `${renderHomeHtml({ courses, reviews, stats })}
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
-          <section class="rounded-[2.5rem] border border-slate-200/60 bg-white p-6 sm:p-8 shadow-sm mb-6" aria-label="한눈에 보는 안내">
+          <section class="rounded-[2.5rem] border border-slate-200/60 bg-white p-6 sm:p-8 shadow-sm mb-8" aria-label="한눈에 보는 안내">
             <h2 class="text-lg font-black tracking-tight text-slate-900 mb-2">3D프린팅 국비지원, 어디서 시작하나요?</h2>
-            <p class="text-sm text-slate-600 leading-7">국민내일배움카드 발급 후 모집 회차에 등록하면 됩니다. 기능사 대비·소상공인·시제품은 과정 목록에서 골라 상담하세요. 완전 무료는 단정하지 않으며, 자기부담금은 회차·심사에 따릅니다.</p>
+            <p class="aeo-direct-answer text-sm text-slate-600 leading-7">와우쓰리디홍대센터(홍대·구미·전주)에서 국민내일배움카드 발급 후 모집 회차에 등록하면 AI 3D모델링·3D프린팅·기능사 실기 대비 과정을 수강할 수 있습니다. 완전 무료는 단정하지 않으며, 자기부담금(0~55%)은 회차·심사에 따릅니다.</p>
             <p class="mt-3 text-sm text-slate-500">관련: <a href="/guides/national-support" class="text-indigo-600 font-bold">국비지원</a> · <a href="/guides/craftsman-license" class="text-indigo-600 font-bold">기능사</a> · <a href="/course-sessions" class="text-indigo-600 font-bold">과정 목록</a> · <a href="/faq" class="text-indigo-600 font-bold">FAQ</a></p>
           </section>
-          ${citationFactBlockHtml()}
+          ${thinPageAeoBlockHtml(homeFaqs)}
         </div>`,
         'home',
-        '<link rel="preload" as="image" href="/static/hero1-m.webp" type="image/webp" media="(max-width: 767px)" fetchpriority="high"><link rel="preload" as="image" href="/static/hero1.webp" type="image/webp" media="(min-width: 768px)" fetchpriority="high"><link rel="alternate" type="text/plain" href="/llms.txt" title="LLM context"><link rel="alternate" type="text/plain" href="/ai.txt" title="AI access policy">',
+        '<link rel="preload" as="image" href="/static/hero1-m.webp" type="image/webp" media="(max-width: 767px)" fetchpriority="high"><link rel="preload" as="image" href="/static/hero1.webp" type="image/webp" media="(min-width: 768px)" fetchpriority="high"><link rel="alternate" type="text/plain" href="/llms.txt" title="LLM context"><link rel="alternate" type="text/plain" href="/llms-full.txt" title="LLM full context"><link rel="alternate" type="text/plain" href="/ai.txt" title="AI access policy"><link rel="alternate" type="application/rss+xml" href="/rss.xml" title="와우쓰리디홍대센터 RSS">' + speakableLd,
     ));
 });
 
@@ -1679,331 +2142,237 @@ app.get('/', (c) => {
 // 이용약관 페이지
 // ============================================
 app.get('/terms', (c) => {
-    return c.html(`
-            <!DOCTYPE html>
-            <html lang="ko">
-                <head>
-                    <meta charset="UTF-8">
-                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                            <title>이용약관 - 와우쓰리디홍대센터</title>
-                            <link rel="stylesheet" href="/static/tailwind-app.css">
-<link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
-                            </head>
-                            <body class="bg-gray-50">
-                                ${navigationHtml('')}
-
-                                <!-- 컨텐츠 -->
-                                <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-                                    <h1 class="text-4xl font-bold text-gray-800 mb-8">이용약관</h1>
-
-                                    <div class="bg-white rounded-lg shadow-md p-8 space-y-8">
-                                        <section>
-                                            <h2 class="text-2xl font-bold text-gray-800 mb-4">제1조 (목적)</h2>
-                                            <p class="text-gray-600 leading-relaxed">
-                                                본 약관은 와우쓰리디홍대센터(이하 "회사")가 제공하는 교육 서비스 및 관련 제반 서비스의 이용과 관련하여 회사와 이용자의 권리, 의무 및 책임사항, 기타 필요한 사항을 규정함을 목적으로 합니다.
-                                            </p>
-                                        </section>
-
-                                        <section>
-                                            <h2 class="text-2xl font-bold text-gray-800 mb-4">제2조 (정의)</h2>
-                                            <ul class="text-gray-600 space-y-2 list-disc list-inside">
-                                                <li>"서비스"란 회사가 제공하는 3D 프린팅 교육 및 관련 온라인/오프라인 서비스를 의미합니다.</li>
-                                                <li>"이용자"란 본 약관에 따라 회사가 제공하는 서비스를 받는 회원 및 비회원을 말합니다.</li>
-                                                <li>"회원"이란 회사와 서비스 이용계약을 체결하고 이용자 아이디를 부여받은 자를 의미합니다.</li>
-                                            </ul>
-                                        </section>
-
-                                        <section>
-                                            <h2 class="text-2xl font-bold text-gray-800 mb-4">제3조 (약관의 효력 및 변경)</h2>
-                                            <p class="text-gray-600 leading-relaxed mb-4">
-                                                ① 본 약관은 서비스를 이용하고자 하는 모든 이용자에 대하여 그 효력을 발생합니다.
-                                            </p>
-                                            <p class="text-gray-600 leading-relaxed">
-                                                ② 회사는 필요하다고 인정되는 경우 본 약관을 변경할 수 있으며, 변경된 약관은 웹사이트에 공지함으로써 효력이 발생합니다.
-                                            </p>
-                                        </section>
-
-                                        <section>
-                                            <h2 class="text-2xl font-bold text-gray-800 mb-4">제4조 (서비스의 제공)</h2>
-                                            <ul class="text-gray-600 space-y-2 list-disc list-inside">
-                                                <li>3D 프린팅 교육 과정 제공</li>
-                                                <li>온라인 학습 자료 제공</li>
-                                                <li>수강생 포트폴리오 관리</li>
-                                                <li>교육 상담 및 취업 지원</li>
-                                                <li>기타 회사가 정하는 서비스</li>
-                                            </ul>
-                                        </section>
-
-                                        <section>
-                                            <h2 class="text-2xl font-bold text-gray-800 mb-4">제5조 (이용자의 의무)</h2>
-                                            <p class="text-gray-600 leading-relaxed mb-4">
-                                                이용자는 다음 행위를 하여서는 안 됩니다:
-                                            </p>
-                                            <ul class="text-gray-600 space-y-2 list-disc list-inside">
-                                                <li>허위 정보 등록 또는 타인의 정보 도용</li>
-                                                <li>회사의 서비스 운영을 고의로 방해하는 행위</li>
-                                                <li>타인의 명예를 손상시키거나 불이익을 주는 행위</li>
-                                                <li>저작권 등 지적재산권을 침해하는 행위</li>
-                                            </ul>
-                                        </section>
-
-                                        <section>
-                                            <h2 class="text-2xl font-bold text-gray-800 mb-4">제6조 (환불 정책)</h2>
-                                            <p class="text-gray-600 leading-relaxed">
-                                                수강료 환불은 평생교육법 시행령 제23조 및 학원의 설립·운영 및 과외교습에 관한 법률 시행령 제18조에 따라 처리됩니다.
-                                            </p>
-                                        </section>
-                                    </div>
-                                </div>
-
-                                <!-- 푸터 -->
-                                <footer class="bg-gray-800 text-white py-12 mt-16">
-                                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-                                        <p class="text-gray-400">&copy; 2025 와우쓰리디홍대센터. All rights reserved.</p>
-                                    </div>
-                                </footer>
-                            </body>
-                        </html>
-                        `);
+    return c.html(layoutHtml(
+        '이용약관',
+        `
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+            ${publicBreadcrumbNavHtml('/terms')}
+            <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 mb-8">이용약관</h1>
+            <div class="bg-white rounded-[2rem] border border-slate-200/60 shadow-sm p-6 sm:p-10 space-y-8">
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제1조 (목적)</h2>
+                    <p class="text-slate-600 leading-relaxed">
+                        본 약관은 와우쓰리디홍대센터(이하 "기관")가 제공하는 교육 서비스 및 관련 제반 서비스의 이용과 관련하여 기관과 이용자의 권리, 의무 및 책임사항, 기타 필요한 사항을 규정함을 목적으로 합니다.
+                    </p>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제2조 (정의)</h2>
+                    <ul class="text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+                        <li>"서비스"란 기관이 제공하는 3D프린팅·3D모델링 교육 및 관련 온라인/오프라인 서비스를 의미합니다.</li>
+                        <li>"이용자"란 본 약관에 따라 기관이 제공하는 서비스를 받는 회원 및 비회원을 말합니다.</li>
+                        <li>"회원"이란 기관과 서비스 이용계약을 체결하고 계정 정보를 부여받은 자를 의미합니다.</li>
+                    </ul>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제3조 (약관의 효력 및 변경)</h2>
+                    <p class="text-slate-600 leading-relaxed mb-3">① 본 약관은 서비스를 이용하고자 하는 모든 이용자에 대하여 그 효력을 발생합니다.</p>
+                    <p class="text-slate-600 leading-relaxed">② 기관은 필요하다고 인정되는 경우 본 약관을 변경할 수 있으며, 변경된 약관은 웹사이트에 공지함으로써 효력이 발생합니다.</p>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제4조 (서비스의 제공)</h2>
+                    <ul class="text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+                        <li>3D프린팅·AI 3D모델링 국비지원 및 실무 교육 과정 제공</li>
+                        <li>온라인 학습 자료 및 LMS 학사관리 서비스 제공</li>
+                        <li>수강생 포트폴리오 관리</li>
+                        <li>교육 상담 및 취업·진로 지원</li>
+                        <li>기타 기관이 정하는 서비스</li>
+                    </ul>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제5조 (이용자의 의무)</h2>
+                    <p class="text-slate-600 leading-relaxed mb-3">이용자는 다음 행위를 하여서는 안 됩니다:</p>
+                    <ul class="text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+                        <li>허위 정보 등록 또는 타인의 정보 도용</li>
+                        <li>기관의 서비스 운영을 고의로 방해하는 행위</li>
+                        <li>타인의 명예를 손상시키거나 불이익을 주는 행위</li>
+                        <li>저작권 등 지적재산권을 침해하는 행위</li>
+                    </ul>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제6조 (환불 정책)</h2>
+                    <p class="text-slate-600 leading-relaxed">
+                        수강료 환불은 국민내일배움카드 운영 규정, 평생교육법 시행령 제23조 및 학원의 설립·운영 및 과외교습에 관한 법률 시행령 제18조에 따라 처리됩니다.
+                    </p>
+                </section>
+            </div>
+        </div>
+        `,
+        '',
+    ));
 });
 
 // ============================================
-// 개인정보보호정책 페이지
+// 개인정보처리방침 페이지
 // ============================================
 app.get('/privacy', (c) => {
-    return c.html(`
-                        <!DOCTYPE html>
-                        <html lang="ko">
-                            <head>
-                                <meta charset="UTF-8">
-                                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                                        <title>개인정보보호정책 - 와우쓰리디홍대센터</title>
-                                        <link rel="stylesheet" href="/static/tailwind-app.css">
-<link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
-                                        </head>
-                                        <body class="bg-gray-50">
-                                            ${navigationHtml('')}
-
-                                            <!-- 컨텐츠 -->
-                                            <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-                                                <h1 class="text-4xl font-bold text-gray-800 mb-8">개인정보보호정책</h1>
-
-                                                <div class="bg-white rounded-lg shadow-md p-8 space-y-8">
-                                                    <section>
-                                                        <h2 class="text-2xl font-bold text-gray-800 mb-4">1. 개인정보의 수집 및 이용 목적</h2>
-                                                        <p class="text-gray-600 leading-relaxed mb-4">
-                                                            와우쓰리디홍대센터는 다음의 목적을 위하여 개인정보를 수집하고 있습니다:
-                                                        </p>
-                                                        <ul class="text-gray-600 space-y-2 list-disc list-inside">
-                                                            <li>회원 가입 및 관리</li>
-                                                            <li>교육 서비스 제공 및 상담</li>
-                                                            <li>수강료 결제 및 환불 처리</li>
-                                                            <li>교육 관련 공지사항 전달</li>
-                                                            <li>고객 문의 및 불만 처리</li>
-                                                        </ul>
-                                                    </section>
-
-                                                    <section>
-                                                        <h2 class="text-2xl font-bold text-gray-800 mb-4">2. 수집하는 개인정보 항목</h2>
-                                                        <div class="text-gray-600 space-y-4">
-                                                            <div>
-                                                                <p class="font-semibold mb-2">필수 항목:</p>
-                                                                <ul class="list-disc list-inside space-y-1 ml-4">
-                                                                    <li>이름, 생년월일, 연락처(전화번호, 이메일)</li>
-                                                                    <li>주소</li>
-                                                                    <li>결제정보 (계좌번호, 카드정보)</li>
-                                                                </ul>
-                                                            </div>
-                                                            <div>
-                                                                <p class="font-semibold mb-2">선택 항목:</p>
-                                                                <ul class="list-disc list-inside space-y-1 ml-4">
-                                                                    <li>학력, 경력</li>
-                                                                    <li>관심 분야</li>
-                                                                </ul>
-                                                            </div>
-                                                        </div>
-                                                    </section>
-
-                                                    <section>
-                                                        <h2 class="text-2xl font-bold text-gray-800 mb-4">3. 개인정보의 보유 및 이용기간</h2>
-                                                        <p class="text-gray-600 leading-relaxed mb-4">
-                                                            회사는 원칙적으로 개인정보 수집 및 이용목적이 달성된 후에는 해당 정보를 지체 없이 파기합니다. 단, 다음의 정보에 대해서는 아래의 이유로 명시한 기간 동안 보존합니다:
-                                                        </p>
-                                                        <ul class="text-gray-600 space-y-2 list-disc list-inside">
-                                                            <li>수강 관련 기록: 5년 (평생교육법)</li>
-                                                            <li>결제 및 환불 기록: 5년 (전자상거래법)</li>
-                                                            <li>소비자 불만 또는 분쟁처리 기록: 3년</li>
-                                                        </ul>
-                                                    </section>
-
-                                                    <section>
-                                                        <h2 class="text-2xl font-bold text-gray-800 mb-4">4. 개인정보의 제3자 제공</h2>
-                                                        <p class="text-gray-600 leading-relaxed">
-                                                            회사는 이용자의 개인정보를 원칙적으로 외부에 제공하지 않습니다. 다만, 아래의 경우에는 예외로 합니다:
-                                                        </p>
-                                                        <ul class="text-gray-600 space-y-2 list-disc list-inside mt-4">
-                                                            <li>이용자가 사전에 동의한 경우</li>
-                                                            <li>법령의 규정에 의거하거나 수사 목적으로 법령에 정해진 절차와 방법에 따라 수사기관의 요구가 있는 경우</li>
-                                                        </ul>
-                                                    </section>
-
-                                                    <section>
-                                                        <h2 class="text-2xl font-bold text-gray-800 mb-4">5. 이용자의 권리</h2>
-                                                        <p class="text-gray-600 leading-relaxed mb-4">
-                                                            이용자는 언제든지 다음의 권리를 행사할 수 있습니다:
-                                                        </p>
-                                                        <ul class="text-gray-600 space-y-2 list-disc list-inside">
-                                                            <li>개인정보 열람 요구</li>
-                                                            <li>개인정보 정정 요구</li>
-                                                            <li>개인정보 삭제 요구</li>
-                                                            <li>개인정보 처리정지 요구</li>
-                                                        </ul>
-                                                    </section>
-
-                                                    <section>
-                                                        <h2 class="text-2xl font-bold text-gray-800 mb-4">6. 개인정보 보호책임자</h2>
-                                                        <div class="bg-gray-50 p-6 rounded-lg">
-                                                            <p class="text-gray-600 mb-2"><strong>담당부서:</strong> 고객지원팀</p>
-                                                            <p class="text-gray-600 mb-2"><strong>전화:</strong> 02-3144-3137</p>
-                                                            <p class="text-gray-600"><strong>이메일:</strong> 3dcookiehd.co.kr</p>
-                                                        </div>
-                                                    </section>
-                                                </div>
-                                            </div>
-
-                                            <!-- 푸터 -->
-                                            <footer class="bg-gray-800 text-white py-12 mt-16">
-                                                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-                                                    <p class="text-gray-400">&copy; 2025 와우쓰리디홍대센터. All rights reserved.</p>
-                                                </div>
-                                            </footer>
-                                        </body>
-                                    </html>
-                                    `);
+    return c.html(layoutHtml(
+        '개인정보처리방침',
+        `
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+            ${publicBreadcrumbNavHtml('/privacy')}
+            <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 mb-8">개인정보처리방침</h1>
+            <div class="bg-white rounded-[2rem] border border-slate-200/60 shadow-sm p-6 sm:p-10 space-y-8">
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">1. 개인정보의 수집 및 이용 목적</h2>
+                    <p class="text-slate-600 leading-relaxed mb-3">와우쓰리디홍대센터는 다음의 목적을 위하여 개인정보를 수집하고 있습니다:</p>
+                    <ul class="text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+                        <li>회원 가입 및 LMS 학사 관리</li>
+                        <li>교육 서비스 제공 및 수강 상담</li>
+                        <li>수강료 결제 및 환불 처리</li>
+                        <li>교육 관련 공지사항 전달</li>
+                        <li>고객 문의 및 불만 처리</li>
+                    </ul>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">2. 수집하는 개인정보 항목</h2>
+                    <div class="text-slate-600 space-y-4">
+                        <div>
+                            <p class="font-bold text-slate-800 mb-2">필수 항목:</p>
+                            <ul class="list-disc list-inside space-y-1 ml-4">
+                                <li>이름, 생년월일, 연락처(전화번호, 이메일)</li>
+                                <li>주소</li>
+                                <li>결제정보 (계좌번호, 카드정보 — 유료/자부담 결제 시)</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <p class="font-bold text-slate-800 mb-2">선택 항목:</p>
+                            <ul class="list-disc list-inside space-y-1 ml-4">
+                                <li>학력, 경력</li>
+                                <li>관심 분야</li>
+                            </ul>
+                        </div>
+                    </div>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">3. 개인정보의 보유 및 이용기간</h2>
+                    <p class="text-slate-600 leading-relaxed mb-3">기관은 원칙적으로 개인정보 수집 및 이용목적이 달성된 후에는 해당 정보를 지체 없이 파기합니다. 단, 다음의 정보에 대해서는 관계 법령에 따라 명시한 기간 동안 보존합니다:</p>
+                    <ul class="text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+                        <li>수강 관련 기록: 5년 (평생교육법)</li>
+                        <li>결제 및 환불 기록: 5년 (전자상거래법)</li>
+                        <li>소비자 불만 또는 분쟁처리 기록: 3년</li>
+                    </ul>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">4. 개인정보의 제3자 제공</h2>
+                    <p class="text-slate-600 leading-relaxed">기관은 이용자의 개인정보를 원칙적으로 외부에 제공하지 않습니다. 다만, 아래의 경우에는 예외로 합니다:</p>
+                    <ul class="text-slate-600 space-y-2 list-disc list-inside mt-3 leading-relaxed">
+                        <li>이용자가 사전에 동의한 경우</li>
+                        <li>법령의 규정에 의거하거나 수사 목적으로 법령에 정해진 절차와 방법에 따라 수사기관의 요구가 있는 경우</li>
+                    </ul>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">5. 이용자의 권리</h2>
+                    <p class="text-slate-600 leading-relaxed mb-3">이용자는 언제든지 다음의 권리를 행사할 수 있습니다:</p>
+                    <ul class="text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+                        <li>개인정보 열람 요구</li>
+                        <li>개인정보 정정 요구</li>
+                        <li>개인정보 삭제 요구</li>
+                        <li>개인정보 처리정지 요구</li>
+                    </ul>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">6. 개인정보 보호책임자</h2>
+                    <div class="bg-slate-50 border border-slate-200/70 p-6 rounded-2xl space-y-2 text-slate-700">
+                        <p><strong>담당부서:</strong> 와우쓰리디홍대센터 고객지원팀</p>
+                        <p><strong>전화:</strong> <a href="tel:02-3144-3137" class="text-indigo-700 font-bold hover:underline">02-3144-3137</a></p>
+                        <p><strong>이메일:</strong> <a href="mailto:${PRIMARY_EMAIL}" class="text-indigo-700 font-bold hover:underline">${PRIMARY_EMAIL}</a> <span class="text-xs text-slate-500">(보조: ${SECONDARY_EMAIL})</span></p>
+                    </div>
+                </section>
+            </div>
+        </div>
+        `,
+        '',
+    ));
 });
 
 // ============================================
 // 제휴제안 페이지
 // ============================================
 app.get('/partnership', (c) => {
-    return c.html(`
-                                    <!DOCTYPE html>
-                                    <html lang="ko">
-                                        <head>
-                                            <meta charset="UTF-8">
-                                                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                                                    <title>제휴제안 - 와우쓰리디홍대센터</title>
-                                                    <link rel="stylesheet" href="/static/tailwind-app.css">
-<link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
-                                                    </head>
-                                                    <body class="bg-gray-50">
-                                                        ${navigationHtml('')}
-
-                                                        <!-- 컨텐츠 -->
-                                                        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-                                                            <h1 class="text-4xl font-bold text-gray-800 mb-8">제휴제안</h1>
-
-                                                            <div class="bg-white rounded-lg shadow-md p-8 space-y-8">
-                                                                <section>
-                                                                    <h2 class="text-2xl font-bold text-gray-800 mb-4">함께 성장하는 파트너를 찾습니다</h2>
-                                                                    <p class="text-gray-600 leading-relaxed">
-                                                                        와우쓰리디홍대센터는 3D 프린팅 교육 분야의 선도적인 기관으로서, 다양한 기업 및 기관과의 협력을 통해 더 나은 교육 서비스를 제공하고자 합니다.
-                                                                    </p>
-                                                                </section>
-
-                                                                <section>
-                                                                    <h2 class="text-2xl font-bold text-gray-800 mb-4">제휴 분야</h2>
-                                                                    <div class="grid md:grid-cols-2 gap-6">
-                                                                        <div class="border border-gray-200 rounded-lg p-6">
-                                                                            <div class="flex items-center mb-3">
-                                                                                <i class="fas fa-building text-3xl text-blue-600 mr-4"></i>
-                                                                                <h3 class="text-xl font-bold text-gray-800">기업 교육 제휴</h3>
-                                                                            </div>
-                                                                            <p class="text-gray-600">임직원 대상 3D 프린팅 교육 및 기술 세미나</p>
-                                                                        </div>
-
-                                                                        <div class="border border-gray-200 rounded-lg p-6">
-                                                                            <div class="flex items-center mb-3">
-                                                                                <i class="fas fa-university text-3xl text-green-600 mr-4"></i>
-                                                                                <h3 class="text-xl font-bold text-gray-800">교육기관 제휴</h3>
-                                                                            </div>
-                                                                            <p class="text-gray-600">대학 및 전문학교와의 산학 협력 프로그램</p>
-                                                                        </div>
-
-                                                                        <div class="border border-gray-200 rounded-lg p-6">
-                                                                            <div class="flex items-center mb-3">
-                                                                                <i class="fas fa-handshake text-3xl text-purple-600 mr-4"></i>
-                                                                                <h3 class="text-xl font-bold text-gray-800">장비 및 자재 제휴</h3>
-                                                                            </div>
-                                                                            <p class="text-gray-600">3D 프린터 및 관련 자재 공급 업체</p>
-                                                                        </div>
-
-                                                                        <div class="border border-gray-200 rounded-lg p-6">
-                                                                            <div class="flex items-center mb-3">
-                                                                                <i class="fas fa-rocket text-3xl text-orange-600 mr-4"></i>
-                                                                                <h3 class="text-xl font-bold text-gray-800">취업 연계 제휴</h3>
-                                                                            </div>
-                                                                            <p class="text-gray-600">수료생 채용 및 인턴십 프로그램</p>
-                                                                        </div>
-                                                                    </div>
-                                                                </section>
-
-                                                                <section>
-                                                                    <h2 class="text-2xl font-bold text-gray-800 mb-4">제휴 혜택</h2>
-                                                                    <ul class="text-gray-600 space-y-3 list-disc list-inside">
-                                                                        <li>우수한 3D 프린팅 전문 인력 양성 및 채용 기회</li>
-                                                                        <li>최신 3D 프린팅 기술 및 교육 노하우 공유</li>
-                                                                        <li>공동 마케팅 및 홍보 활동</li>
-                                                                        <li>교육 시설 및 장비 공동 활용</li>
-                                                                        <li>산업 네트워크 확대</li>
-                                                                    </ul>
-                                                                </section>
-
-                                                                <section>
-                                                                    <h2 class="text-2xl font-bold text-gray-800 mb-4">제휴 문의</h2>
-                                                                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-6">
-                                                                        <p class="text-gray-700 mb-4">
-                                                                            제휴에 관심이 있으시거나 문의사항이 있으시면 아래 연락처로 연락 주시기 바랍니다.
-                                                                        </p>
-                                                                        <div class="space-y-2">
-                                                                            <p class="text-gray-700">
-                                                                                <i class="fas fa-envelope mr-2 text-blue-600"></i>
-                                                                                <strong>이메일:</strong> partnership@wow3dcookie.kr
-                                                                            </p>
-                                                                            <p class="text-gray-700">
-                                                                                <i class="fas fa-phone mr-2 text-blue-600"></i>
-                                                                                <strong>전화:</strong> 02-1234-5678
-                                                                            </p>
-                                                                            <p class="text-gray-700">
-                                                                                <i class="fas fa-fax mr-2 text-blue-600"></i>
-                                                                                <strong>팩스:</strong> 02-1234-5679
-                                                                            </p>
-                                                                        </div>
-                                                                    </div>
-                                                                </section>
-
-                                                                <section>
-                                                                    <h2 class="text-2xl font-bold text-gray-800 mb-4">제휴 제안서 제출</h2>
-                                                                    <p class="text-gray-600 mb-4">
-                                                                        제휴 제안서는 아래 이메일로 제출해 주시기 바랍니다. 검토 후 3~5 영업일 내에 회신 드리겠습니다.
-                                                                    </p>
-                                                                    <div class="bg-gray-100 p-4 rounded-lg">
-                                                                        <p class="text-gray-700 font-semibold">제출 이메일: partnership@wow3dcookie.kr</p>
-                                                                        <p class="text-gray-600 text-sm mt-2">※ 제안서에는 기업/기관 소개, 제휴 목적, 제휴 분야, 연락처를 포함해 주세요.</p>
-                                                                    </div>
-                                                                </section>
-                                                            </div>
-                                                        </div>
-
-                                                        <!-- 푸터 -->
-                                                        <footer class="bg-gray-800 text-white py-12 mt-16">
-                                                            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-                                                                <p class="text-gray-400">&copy; 2025 와우쓰리디홍대센터. All rights reserved.</p>
-                                                            </div>
-                                                        </footer>
-                                                    </body>
-                                                </html>
-                                                `);
+    return c.html(layoutHtml(
+        '교육 제휴 문의',
+        `
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+            ${publicBreadcrumbNavHtml('/partnership')}
+            <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 mb-8">교육 제휴 문의</h1>
+            <div class="bg-white rounded-[2rem] border border-slate-200/60 shadow-sm p-6 sm:p-10 space-y-8">
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">함께 성장하는 파트너를 찾습니다</h2>
+                    <p class="text-slate-600 leading-relaxed">
+                        와우쓰리디홍대센터는 3D프린팅·AI 3D모델링 교육 분야의 전문 기관으로서, 기업·대학·공공기관과의 협력을 통해 실무 중심의 교육 서비스를 제공합니다.
+                    </p>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-4">제휴 분야</h2>
+                    <div class="grid md:grid-cols-2 gap-5">
+                        <div class="border border-slate-200 rounded-2xl p-6">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-building text-2xl text-blue-600 mr-3"></i>
+                                <h3 class="text-lg font-bold text-slate-800">기업 교육 제휴</h3>
+                            </div>
+                            <p class="text-slate-600 text-sm leading-relaxed">임직원 대상 3D프린팅·Fusion 360·AI 모델링 맞춤형 교육 및 기술 세미나</p>
+                        </div>
+                        <div class="border border-slate-200 rounded-2xl p-6">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-university text-2xl text-green-600 mr-3"></i>
+                                <h3 class="text-lg font-bold text-slate-800">교육기관 제휴</h3>
+                            </div>
+                            <p class="text-slate-600 text-sm leading-relaxed">대학·특성화고·연구소와의 산학 협력 및 캡스톤디자인 시제품 프로젝트</p>
+                        </div>
+                        <div class="border border-slate-200 rounded-2xl p-6">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-handshake text-2xl text-purple-600 mr-3"></i>
+                                <h3 class="text-lg font-bold text-slate-800">장비 및 자재 제휴</h3>
+                            </div>
+                            <p class="text-slate-600 text-sm leading-relaxed">산업용 3D프린터, 필라멘트·레진 등 소재 공급 및 실습 협력</p>
+                        </div>
+                        <div class="border border-slate-200 rounded-2xl p-6">
+                            <div class="flex items-center mb-3">
+                                <i class="fas fa-rocket text-2xl text-orange-600 mr-3"></i>
+                                <h3 class="text-lg font-bold text-slate-800">취업 연계 제휴</h3>
+                            </div>
+                            <p class="text-slate-600 text-sm leading-relaxed">수료생 채용 연계 및 현장 프로젝트·인턴십 프로그램</p>
+                        </div>
+                    </div>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제휴 혜택</h2>
+                    <ul class="text-slate-600 space-y-2 list-disc list-inside leading-relaxed">
+                        <li>실무 역량을 갖춘 3D프린팅·3D모델링 전문 인력 양성 및 채용 연계</li>
+                        <li>최신 AI 3D모델링·적층 제조 기술 및 교육 노하우 공유</li>
+                        <li>공동 프로젝트·홍보 활동 및 교육 시설·장비 협력</li>
+                        <li>홍대·구미·전주 전국 3개 거점 기반 산업 네트워크 확대</li>
+                    </ul>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제휴 문의 및 공식 연락처</h2>
+                    <div class="bg-blue-50/70 border border-blue-200 rounded-2xl p-6 space-y-3">
+                        <p class="text-slate-700">제휴에 관심이 있으시거나 기업·대학 맞춤 교육 제안서가 필요하시면 아래 공식 채널로 연락해 주세요.</p>
+                        <div class="space-y-2 text-slate-800">
+                            <p><i class="fas fa-envelope mr-2 text-blue-600"></i><strong>대표 이메일:</strong> <a href="mailto:${PRIMARY_EMAIL}" class="text-blue-700 font-bold hover:underline">${PRIMARY_EMAIL}</a> <span class="text-xs text-slate-500">(보조: ${SECONDARY_EMAIL})</span></p>
+                            <p><i class="fas fa-phone mr-2 text-blue-600"></i><strong>전화:</strong> <a href="tel:02-3144-3137" class="text-blue-700 font-bold hover:underline">02-3144-3137</a> (구미센터: <a href="tel:054-464-3137" class="text-blue-700 font-bold hover:underline">054-464-3137</a>)</p>
+                            <p><i class="fas fa-fax mr-2 text-blue-600"></i><strong>팩스:</strong> 02-6455-3144</p>
+                        </div>
+                        <div class="pt-2">
+                            <a href="/online-consulting" class="inline-flex items-center gap-2 rounded-xl bg-primary-700 hover:bg-primary-800 px-6 py-3 text-sm font-bold text-white shadow-sm transition">
+                                <i class="fas fa-paper-plane text-xs" aria-hidden="true"></i>온라인 상담 신청하기
+                            </a>
+                        </div>
+                    </div>
+                </section>
+                <section>
+                    <h2 class="text-xl sm:text-2xl font-bold text-slate-800 mb-3">제휴 제안서 제출 안내</h2>
+                    <p class="text-slate-600 mb-3 leading-relaxed">제휴 제안서는 대표 이메일로 보내 주시면 검토 후 영업일 기준 3~5일 내에 회신드립니다.</p>
+                    <div class="bg-slate-100 p-5 rounded-2xl">
+                        <p class="text-slate-800 font-bold">제출 이메일: <a href="mailto:${PRIMARY_EMAIL}" class="text-indigo-700 hover:underline">${PRIMARY_EMAIL}</a></p>
+                        <p class="text-slate-600 text-sm mt-2">※ 제안서에 기업/기관 소개, 제휴 목적, 희망 분야·일정, 담당자 연락처를 포함해 주세요.</p>
+                    </div>
+                </section>
+            </div>
+        </div>
+        `,
+        '',
+    ));
 });
 
 // ============================================
@@ -2787,8 +3156,11 @@ app.get('/greeting', (c) => {
                                                                                                 `);
 });
 
-// 교육사진 갤러리 (통합 페이지: 교육사진 + 포트폴리오)
-app.get('/education-photos', (c) => c.html(educationGalleryHtml));
+// 교육사진 갤러리 (SSR 지원)
+app.get('/education-photos', async (c) => {
+    const { items, totalCount } = await loadGallerySsrItems(c.env.DB, 'education_photo', 16);
+    return c.html(renderEducationGalleryHtml(items, totalCount));
+});
 
 // ============================================
 // 시설현황 페이지
@@ -3354,400 +3726,354 @@ app.get('/online-consulting', (c) => {
 });
 
 // ============================================
-// 기업단체교육 페이지
+// 기업단체교육 페이지 (실측 교육실적 SSR + Service 스키마)
 // ============================================
-app.get('/corporate-education', (c) => {
-    return c.html(`
-                                                                                                                                                <!DOCTYPE html>
-                                                                                                                                                <html lang="ko">
-                                                                                                                                                    <head>
-                                                                                                                                                        <meta charset="UTF-8">
-                                                                                                                                                            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                                                                                                                                                                <title>기업단체교육 - 와우쓰리디홍대센터</title>
-                                                                                                                                                                <link rel="stylesheet" href="/static/tailwind-app.css">
-<link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
-                                                                                                                                                                    </head>
-                                                                                                                                                                <body class="bg-gray-50">
-                                                                                                                                                                    ${navigationHtml('courses')}
+app.get('/corporate-education', async (c) => {
+    let totalCount = 0;
+    let recentRows: Array<{ title: string; performed_at: string; category?: string | null }> = [];
+    if (c.env.DB) {
+        const [cntRes, listRes] = await Promise.allSettled([
+            c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM education_performance').first<{ cnt?: number }>(),
+            c.env.DB.prepare(`
+                SELECT COALESCE(p.title, ep.title) AS title,
+                       ep.category,
+                       COALESCE(
+                         CASE WHEN ep.post_id IS NOT NULL AND p.id IS NOT NULL THEN
+                           strftime('%Y', p.created_at) || '. ' || strftime('%m', p.created_at)
+                         END,
+                         ep.performed_at
+                       ) AS performed_at
+                FROM education_performance ep
+                LEFT JOIN posts p ON ep.post_id = p.id
+                ORDER BY COALESCE(p.created_at, ep.created_at) DESC, ep.sort_order ASC, ep.id DESC
+                LIMIT 6
+            `).all<any>(),
+        ]);
+        if (cntRes.status === 'fulfilled') totalCount = Number(cntRes.value?.cnt || 0);
+        if (listRes.status === 'fulfilled') {
+            recentRows = (listRes.value.results || []).map((r: any) => ({
+                title: String(r.title || '').trim(),
+                performed_at: String(r.performed_at || '').trim(),
+                category: r.category != null ? String(r.category) : null,
+            })).filter((r) => Boolean(r.title));
+        }
+    }
+    const perfLabel = totalCount > 0 ? `${totalCount.toLocaleString('ko-KR')}+` : '800+';
+    const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
+    const serviceLd = `<script type="application/ld+json">${JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'Service',
+        name: '기업 맞춤형 3D프린팅·AI 3D모델링 교육',
+        provider: { '@id': `${origin}/#organization` },
+        serviceType: '기업 임직원 맞춤 교육·출강',
+        areaServed: 'KR',
+        url: `${origin}/corporate-education`,
+        description: `누적 교육 실적 ${perfLabel}건 기반 기업 맞춤형 3D프린팅·Fusion 360·역설계·시제품 실무 교육 및 방문 출강`,
+    }).replace(/</g, '\\u003c')}</script>`;
+    const recentHtml = recentRows.length
+        ? `<section class="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-6 sm:p-8 mb-12" aria-label="최근 기업·기관 교육 실적">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+                <h2 class="text-2xl font-black text-slate-900">최근 주요 교육 실적</h2>
+                <a href="/education-performance" class="text-sm font-bold text-primary-700 hover:underline">전체 ${perfLabel}건 실적 보기 &rarr;</a>
+            </div>
+            <ul class="divide-y divide-slate-100">
+                ${recentRows.map((r) => `<li class="py-3 flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-bold text-slate-800 text-sm sm:text-base">${escapeAttr(r.title)}</span>
+                    <span class="text-xs font-bold text-slate-500 whitespace-nowrap">${escapeAttr(r.performed_at)}${r.category ? ` · ${escapeAttr(r.category)}` : ''}</span>
+                </li>`).join('')}
+            </ul>
+        </section>`
+        : '';
 
-                                                                                                                                                                    <!-- 헤더 -->
-                                                                                                                                                                    <div class="bg-gradient-to-r from-purple-600 to-pink-600 text-white py-12">
-                                                                                                                                                                        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                                                                                                                                                                            <h1 class="text-4xl font-bold mb-4 flex items-center">
-                                                                                                                                                                                <i class="fas fa-building mr-4"></i>
-                                                                                                                                                                                기업단체교육
-                                                                                                                                                                            </h1>
-                                                                                                                                                                            <p class="text-xl text-purple-100">귀사의 성장을 위한 맞춤형 3D프린팅 교육 솔루션</p>
-                                                                                                                                                                        </div>
-                                                                                                                                                                    </div>
-
-                                                                                                                                                                    <!-- 메인 컨텐츠 -->
-                                                                                                                                                                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-                                                                                                                                                                        <!-- 교육 소개 -->
-                                                                                                                                                                        <div class="bg-white rounded-lg shadow-lg p-8 mb-12">
-                                                                                                                                                                            <h2 class="text-3xl font-bold text-gray-800 mb-6">왜 기업교육이 필요한가요?</h2>
-                                                                                                                                                                            <p class="text-gray-600 text-lg leading-relaxed mb-6">
-                                                                                                                                                                                4차 산업혁명 시대, 3D프린팅 기술은 제조업의 혁신을 이끌고 있습니다.
-                                                                                                                                                                                와우쓰리디홍대센터는 기업의 실무에 바로 적용 가능한 실전 중심의 교육 프로그램을 제공합니다.
-                                                                                                                                                                            </p>
-                                                                                                                                                                            <div class="grid md:grid-cols-3 gap-6">
-                                                                                                                                                                                <div class="text-center p-6 bg-blue-50 rounded-lg">
-                                                                                                                                                                                    <div class="text-4xl font-bold text-blue-600 mb-2">100+</div>
-                                                                                                                                                                                    <div class="text-gray-700">기업 교육 실적</div>
-                                                                                                                                                                                </div>
-                                                                                                                                                                                <div class="text-center p-6 bg-green-50 rounded-lg">
-                                                                                                                                                                                    <div class="text-4xl font-bold text-green-600 mb-2">95%</div>
-                                                                                                                                                                                    <div class="text-gray-700">교육 만족도</div>
-                                                                                                                                                                                </div>
-                                                                                                                                                                                <div class="text-center p-6 bg-purple-50 rounded-lg">
-                                                                                                                                                                                    <div class="text-4xl font-bold text-purple-600 mb-2">1,000+</div>
-                                                                                                                                                                                    <div class="text-gray-700">교육 이수 인원</div>
-                                                                                                                                                                                </div>
-                                                                                                                                                                            </div>
-                                                                                                                                                                        </div>
-
-                                                                                                                                                                        ${thinPageAeoBlockHtml([
-                                                                                                                                                                            { q: '기업 맞춤 3D프린팅 교육이 가능한가요?', a: '가능합니다. 인원·일정·과제(시제품·역설계·품질관리 등)에 맞춰 홍대·구미·전주 또는 출장형으로 설계합니다. 문의는 /online-consulting 또는 02-3144-3137.' },
-                                                                                                                                                                            { q: '교육 기간은 얼마나 되나요?', a: '입문 2일(16시간)부터 제조 특화 5일(40시간) 등 목적에 따라 조정합니다. 상세 커리큘럼은 상담 시 제안합니다.' },
-                                                                                                                                                                            { q: '시제품·소상공인 교육과 다른가요?', a: '기업교육은 조직 목표·장비·일정에 맞춘 맞춤형입니다. 개인·소상공인 과정은 /guides/small-business · /guides/prototype 을 참고하세요.' },
-                                                                                                                                                                        ])}
-
-                                                                                                                                                                        <!-- 교육 프로그램 -->
-                                                                                                                                                                        <div class="mb-12">
-                                                                                                                                                                            <h2 class="text-3xl font-bold text-gray-800 mb-8 text-center">맞춤형 교육 프로그램</h2>
-                                                                                                                                                                            <div class="grid md:grid-cols-2 gap-6">
-                                                                                                                                                                                <div class="bg-white rounded-lg shadow-lg p-8 hover:shadow-xl transition">
-                                                                                                                                                                                    <div class="flex items-center justify-center w-16 h-16 bg-blue-100 rounded-full mb-4">
-                                                                                                                                                                                        <i class="fas fa-cube text-3xl text-blue-600"></i>
-                                                                                                                                                                                    </div>
-                                                                                                                                                                                    <h3 class="text-xl font-bold text-gray-800 mb-3">3D프린팅 입문</h3>
-                                                                                                                                                                                    <ul class="space-y-2 text-gray-600 mb-4">
-                                                                                                                                                                                        <li><i class="fas fa-check text-blue-600 mr-2"></i>3D프린팅 기술 이해</li>
-                                                                                                                                                                                        <li><i class="fas fa-check text-blue-600 mr-2"></i>실무 활용 사례 학습</li>
-                                                                                                                                                                                        <li><i class="fas fa-check text-blue-600 mr-2"></i>기초 모델링 실습</li>
-                                                                                                                                                                                    </ul>
-                                                                                                                                                                                    <div class="text-primary-600 font-semibold">교육기간: 2일 (16시간)</div>
-                                                                                                                                                                                </div>
-
-                                                                                                                                                                                <div class="bg-white rounded-lg shadow-lg p-8 hover:shadow-xl transition">
-                                                                                                                                                                                    <div class="flex items-center justify-center w-16 h-16 bg-green-100 rounded-full mb-4">
-                                                                                                                                                                                        <i class="fas fa-industry text-3xl text-green-600"></i>
-                                                                                                                                                                                    </div>
-                                                                                                                                                                                    <h3 class="text-xl font-bold text-gray-800 mb-3">제조업 특화</h3>
-                                                                                                                                                                                    <ul class="space-y-2 text-gray-600 mb-4">
-                                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>시제품 제작 프로세스</li>
-                                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>역설계 및 3D스캐닝</li>
-                                                                                                                                                                                        <li><i class="fas fa-check text-green-600 mr-2"></i>품질 관리 및 후처리</li>
-                                                                                                                                                                                    </ul>
-                                                                                                                                                                                    <div class="text-primary-600 font-semibold">교육기간: 5일 (40시간)</div>
-                                                                                                                                                                                </div>
-
-                                                                                                                                                                                <div class="bg-white rounded-lg shadow-lg p-8 hover:shadow-xl transition">
-                                                                                                                                                                                    <div class="flex items-center justify-center w-16 h-16 bg-purple-100 rounded-full mb-4">
-                                                                                                                                                                                        <i class="fas fa-pencil-ruler text-3xl text-purple-600"></i>
-                                                                                                                                                                                    </div>
-                                                                                                                                                                                    <h3 class="text-xl font-bold text-gray-800 mb-3">설계 전문가 과정</h3>
-                                                                                                                                                                                    <ul class="space-y-2 text-gray-600 mb-4">
-                                                                                                                                                                                        <li><i class="fas fa-check text-purple-600 mr-2"></i>Fusion 360 마스터</li>
-                                                                                                                                                                                        <li><i class="fas fa-check text-purple-600 mr-2"></i>파라메트릭 설계</li>
-                                                                                                                                                                                        <li><i class="fas fa-check text-purple-600 mr-2"></i>CAM 가공 프로그래밍</li>
-                                                                                                                                                                                    </ul>
-                                                                                                                                                                                    <div class="text-primary-600 font-semibold">교육기간: 10일 (80시간)</div>
-                                                                                                                                                                                </div>
-
-                                                                                                                                                                                <div class="bg-white rounded-lg shadow-lg p-8 hover:shadow-xl transition">
-                                                                                                                                                                                    <div class="flex items-center justify-center w-16 h-16 bg-orange-100 rounded-full mb-4">
-                                                                                                                                                                                        <i class="fas fa-chart-line text-3xl text-orange-600"></i>
-                                                                                                                                                                                    </div>
-                                                                                                                                                                                    <h3 class="text-xl font-bold text-gray-800 mb-3">경영진 워크샵</h3>
-                                                                                                                                                                                    <ul class="space-y-2 text-gray-600 mb-4">
-                                                                                                                                                                                        <li><i class="fas fa-check text-orange-600 mr-2"></i>3D프린팅 비즈니스 전략</li>
-                                                                                                                                                                                        <li><i class="fas fa-check text-orange-600 mr-2"></i>디지털 전환 로드맵</li>
-                                                                                                                                                                                        <li><i class="fas fa-check text-orange-600 mr-2"></i>투자 수익률(ROI) 분석</li>
-                                                                                                                                                                                    </ul>
-                                                                                                                                                                                    <div class="text-primary-600 font-semibold">교육기간: 1일 (8시간)</div>
-                                                                                                                                                                                </div>
-                                                                                                                                                                            </div>
-                                                                                                                                                                        </div>
-
-                                                                                                                                                                        <!-- 교육 혜택 -->
-                                                                                                                                                                        <div class="bg-gradient-to-r from-blue-600 to-purple-600 rounded-lg shadow-lg p-8 mb-12 text-white">
-                                                                                                                                                                            <h2 class="text-3xl font-bold mb-8 text-center">기업교육 특별 혜택</h2>
-                                                                                                                                                                            <div class="grid md:grid-cols-4 gap-6">
-                                                                                                                                                                                <div class="text-center">
-                                                                                                                                                                                    <i class="fas fa-percentage text-4xl mb-3"></i>
-                                                                                                                                                                                    <h4 class="font-bold mb-2">단체 할인</h4>
-                                                                                                                                                                                    <p class="text-sm text-blue-100">10명 이상 최대 20% 할인</p>
-                                                                                                                                                                                </div>
-                                                                                                                                                                                <div class="text-center">
-                                                                                                                                                                                    <i class="fas fa-map-marker-alt text-4xl mb-3"></i>
-                                                                                                                                                                                    <h4 class="font-bold mb-2">방문 교육</h4>
-                                                                                                                                                                                    <p class="text-sm text-blue-100">귀사로 직접 찾아가는 교육</p>
-                                                                                                                                                                                </div>
-                                                                                                                                                                                <div class="text-center">
-                                                                                                                                                                                    <i class="fas fa-calendar-alt text-4xl mb-3"></i>
-                                                                                                                                                                                    <h4 class="font-bold mb-2">유연한 일정</h4>
-                                                                                                                                                                                    <p class="text-sm text-blue-100">기업 일정에 맞춤 조율</p>
-                                                                                                                                                                                </div>
-                                                                                                                                                                                <div class="text-center">
-                                                                                                                                                                                    <i class="fas fa-certificate text-4xl mb-3"></i>
-                                                                                                                                                                                    <h4 class="font-bold mb-2">수료증 발급</h4>
-                                                                                                                                                                                    <p class="text-sm text-blue-100">공식 교육 이수증 제공</p>
-                                                                                                                                                                                </div>
-                                                                                                                                                                            </div>
-                                                                                                                                                                        </div>
-
-                                                                                                                                                                        <!-- 문의하기 -->
-                                                                                                                                                                        <div class="bg-white rounded-lg shadow-lg p-8">
-                                                                                                                                                                            <h2 class="text-2xl font-bold text-gray-800 mb-6 text-center">기업교육 문의</h2>
-                                                                                                                                                                            <div class="max-w-2xl mx-auto">
-                                                                                                                                                                                <div class="grid md:grid-cols-2 gap-6 mb-6">
-                                                                                                                                                                                    <div class="text-center p-6 bg-gray-50 rounded-lg">
-                                                                                                                                                                                        <i class="fas fa-phone text-3xl text-primary-600 mb-3"></i>
-                                                                                                                                                                                        <h4 class="font-bold text-gray-800 mb-2">전화 문의</h4>
-                                                                                                                                                                                        <p class="text-gray-600">02-3144-3137</p>
-                                                                                                                                                                                        <p class="text-sm text-gray-500 mt-1">평일 09:00 - 18:00</p>
-                                                                                                                                                                                    </div>
-                                                                                                                                                                                    <div class="text-center p-6 bg-gray-50 rounded-lg">
-                                                                                                                                                                                        <i class="fas fa-envelope text-3xl text-primary-600 mb-3"></i>
-                                                                                                                                                                                        <h4 class="font-bold text-gray-800 mb-2">이메일 문의</h4>
-                                                                                                                                                                                        <p class="text-gray-600">3dcookiehd@naver.com</p>
-                                                                                                                                                                                        <p class="text-sm text-gray-500 mt-1">24시간 접수 가능</p>
-                                                                                                                                                                                    </div>
-                                                                                                                                                                                </div>
-                                                                                                                                                                                <a href="/online-consulting" class="block w-full bg-primary-600 text-white text-center py-4 rounded-lg font-semibold hover:bg-primary-700 transition text-lg">
-                                                                                                                                                                                    온라인 상담 신청하기
-                                                                                                                                                                                </a>
-                                                                                                                                                                            </div>
-                                                                                                                                                                        </div>
-                                                                                                                                                                    </div>
-
-                                                                                                                                                                    <!-- 푸터 -->
-                                                                                                                                                                    <footer class="bg-gray-800 text-white py-8 mt-12">
-                                                                                                                                                                        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-                                                                                                                                                                            <p class="text-gray-400">&copy; 2025 와우쓰리디홍대센터. All rights reserved.</p>
-                                                                                                                                                                        </div>
-                                                                                                                                                                    </footer>
-                                                                                                                                                                </body>
-                                                                                                                                                            </html>
-                                                                                                                                                            `);
+    return c.html(layoutHtml(
+        '기업 맞춤형 교육',
+        `
+        <div class="bg-gradient-to-r from-purple-600 to-pink-600 text-white py-12">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                ${publicBreadcrumbNavHtml('/corporate-education', { light: true })}
+                <h1 class="text-3xl sm:text-4xl font-bold mb-4 flex items-center">
+                    <i class="fas fa-building mr-4" aria-hidden="true"></i>
+                    기업 맞춤형 교육
+                </h1>
+                <p class="aeo-direct-answer text-lg sm:text-xl text-purple-100">누적 ${perfLabel}건의 기업·대학·직업훈련 실적을 바탕으로 귀사의 업무에 맞춘 3D프린팅·AI 3D모델링 교육 솔루션을 제공합니다.</p>
+            </div>
+        </div>
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+            <div class="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-6 sm:p-8 mb-12">
+                <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-4">왜 기업교육이 필요한가요?</h2>
+                <p class="text-slate-600 text-base sm:text-lg leading-relaxed mb-6">
+                    와우쓰리디홍대센터는 제조·제품개발·디자인 기업의 실무에 바로 적용 가능한 3D프린팅, Fusion 360, AI 모델링, 역설계 및 시제품 제작 교육을 제공합니다.
+                </p>
+                <div class="grid md:grid-cols-3 gap-6">
+                    <div class="text-center p-6 bg-blue-50 rounded-2xl">
+                        <div class="text-4xl font-black text-blue-600 mb-2">${perfLabel}</div>
+                        <div class="text-slate-700 font-bold">누적 교육 실적 (건)</div>
+                    </div>
+                    <div class="text-center p-6 bg-green-50 rounded-2xl">
+                        <div class="text-4xl font-black text-green-600 mb-2">3개 센터</div>
+                        <div class="text-slate-700 font-bold">홍대·구미·전주 및 방문 출강</div>
+                    </div>
+                    <div class="text-center p-6 bg-purple-50 rounded-2xl">
+                        <div class="text-4xl font-black text-purple-600 mb-2">맞춤 설계</div>
+                        <div class="text-slate-700 font-bold">기업 과제·장비 기반 커리큘럼</div>
+                    </div>
+                </div>
+            </div>
+            ${recentHtml}
+            ${thinPageAeoBlockHtml([
+                { q: '기업 맞춤 3D프린팅 교육이 가능한가요?', a: '가능합니다. 인원·일정·과제(시제품·역설계·품질관리 등)에 맞춰 홍대·구미·전주 또는 출장형으로 설계합니다. 문의는 /online-consulting 또는 02-3144-3137.' },
+                { q: '교육 기간은 얼마나 되나요?', a: '입문 2일(16시간)부터 제조 특화 5일(40시간), 설계 전문가 10일(80시간) 등 목적에 따라 조정합니다. 상세 커리큘럼은 상담 시 제안합니다.' },
+                { q: '시제품·소상공인 교육과 다른가요?', a: '기업교육은 조직 목표·장비·일정에 맞춘 맞춤형입니다. 개인·소상공인 과정은 /guides/small-business · /guides/prototype 을 참고하세요.' },
+            ])}
+            <div class="mb-12">
+                <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-8 text-center">맞춤형 교육 프로그램</h2>
+                <div class="grid md:grid-cols-2 gap-6">
+                    <div class="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-8 hover:shadow-md transition">
+                        <div class="flex items-center justify-center w-14 h-14 bg-blue-100 rounded-2xl mb-4"><i class="fas fa-cube text-2xl text-blue-600"></i></div>
+                        <h3 class="text-xl font-bold text-slate-900 mb-3">3D프린팅 입문</h3>
+                        <ul class="space-y-2 text-slate-600 mb-4 text-sm">
+                            <li><i class="fas fa-check text-blue-600 mr-2"></i>3D프린팅 기술 이해</li>
+                            <li><i class="fas fa-check text-blue-600 mr-2"></i>실무 활용 사례 학습</li>
+                            <li><i class="fas fa-check text-blue-600 mr-2"></i>기초 모델링 실습</li>
+                        </ul>
+                        <div class="text-primary-700 font-bold text-sm">교육기간: 2일 (16시간)</div>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-8 hover:shadow-md transition">
+                        <div class="flex items-center justify-center w-14 h-14 bg-green-100 rounded-2xl mb-4"><i class="fas fa-industry text-2xl text-green-600"></i></div>
+                        <h3 class="text-xl font-bold text-slate-900 mb-3">제조업 특화</h3>
+                        <ul class="space-y-2 text-slate-600 mb-4 text-sm">
+                            <li><i class="fas fa-check text-green-600 mr-2"></i>시제품 제작 프로세스</li>
+                            <li><i class="fas fa-check text-green-600 mr-2"></i>역설계 및 3D스캐닝</li>
+                            <li><i class="fas fa-check text-green-600 mr-2"></i>품질 관리 및 후처리</li>
+                        </ul>
+                        <div class="text-primary-700 font-bold text-sm">교육기간: 5일 (40시간)</div>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-8 hover:shadow-md transition">
+                        <div class="flex items-center justify-center w-14 h-14 bg-purple-100 rounded-2xl mb-4"><i class="fas fa-pencil-ruler text-2xl text-purple-600"></i></div>
+                        <h3 class="text-xl font-bold text-slate-900 mb-3">설계 전문가 과정</h3>
+                        <ul class="space-y-2 text-slate-600 mb-4 text-sm">
+                            <li><i class="fas fa-check text-purple-600 mr-2"></i>Fusion 360 마스터</li>
+                            <li><i class="fas fa-check text-purple-600 mr-2"></i>파라메트릭 설계</li>
+                            <li><i class="fas fa-check text-purple-600 mr-2"></i>CAM 가공 프로그래밍</li>
+                        </ul>
+                        <div class="text-primary-700 font-bold text-sm">교육기간: 10일 (80시간)</div>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-8 hover:shadow-md transition">
+                        <div class="flex items-center justify-center w-14 h-14 bg-orange-100 rounded-2xl mb-4"><i class="fas fa-chart-line text-2xl text-orange-600"></i></div>
+                        <h3 class="text-xl font-bold text-slate-900 mb-3">경영진·AI 활용 워크샵</h3>
+                        <ul class="space-y-2 text-slate-600 mb-4 text-sm">
+                            <li><i class="fas fa-check text-orange-600 mr-2"></i>AI 3D모델링 및 비즈니스 전략</li>
+                            <li><i class="fas fa-check text-orange-600 mr-2"></i>디지털 전환 로드맵</li>
+                            <li><i class="fas fa-check text-orange-600 mr-2"></i>시제품 제작 ROI 분석</li>
+                        </ul>
+                        <div class="text-primary-700 font-bold text-sm">교육기간: 1일 (8시간)</div>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-gradient-to-r from-blue-600 to-purple-600 rounded-3xl shadow-lg p-8 mb-12 text-white">
+                <h2 class="text-2xl sm:text-3xl font-bold mb-8 text-center">기업교육 특별 혜택</h2>
+                <div class="grid md:grid-cols-4 gap-6 text-center">
+                    <div><i class="fas fa-percentage text-3xl mb-3"></i><h3 class="font-bold mb-1">단체 할인</h3><p class="text-sm text-blue-100">10명 이상 협의 할인</p></div>
+                    <div><i class="fas fa-map-marker-alt text-3xl mb-3"></i><h3 class="font-bold mb-1">방문 교육</h3><p class="text-sm text-blue-100">귀사로 직접 찾아가는 교육</p></div>
+                    <div><i class="fas fa-calendar-alt text-3xl mb-3"></i><h3 class="font-bold mb-1">유연한 일정</h3><p class="text-sm text-blue-100">기업 일정에 맞춤 조율</p></div>
+                    <div><i class="fas fa-certificate text-3xl mb-3"></i><h3 class="font-bold mb-1">수료증 발급</h3><p class="text-sm text-blue-100">공식 교육 이수증 제공</p></div>
+                </div>
+            </div>
+            <div class="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-8">
+                <h2 class="text-2xl font-bold text-slate-900 mb-6 text-center">기업교육 문의</h2>
+                <div class="max-w-2xl mx-auto">
+                    <div class="grid md:grid-cols-2 gap-6 mb-6">
+                        <div class="text-center p-6 bg-slate-50 rounded-2xl">
+                            <i class="fas fa-phone text-2xl text-primary-600 mb-3"></i>
+                            <h3 class="font-bold text-slate-900 mb-1">전화 문의</h3>
+                            <p class="text-slate-700 font-bold"><a href="tel:02-3144-3137" class="hover:underline">02-3144-3137</a></p>
+                            <p class="text-xs text-slate-500 mt-1">평일 10:00 - 19:00</p>
+                        </div>
+                        <div class="text-center p-6 bg-slate-50 rounded-2xl">
+                            <i class="fas fa-envelope text-2xl text-primary-600 mb-3"></i>
+                            <h3 class="font-bold text-slate-900 mb-1">이메일 문의</h3>
+                            <p class="text-slate-700 font-bold"><a href="mailto:${PRIMARY_EMAIL}" class="hover:underline">${PRIMARY_EMAIL}</a></p>
+                            <p class="text-xs text-slate-500 mt-1">24시간 접수 가능</p>
+                        </div>
+                    </div>
+                    <a href="/online-consulting" class="block w-full bg-primary-700 text-white text-center py-4 rounded-2xl font-bold hover:bg-primary-800 transition text-lg">온라인 상담 신청하기</a>
+                </div>
+            </div>
+        </div>
+        `,
+        'courses',
+        serviceLd,
+    ));
 });
 
 // ============================================
-// 로그인/회원가입 페이지
+// 대학맞춤교육 페이지 (협력대학 SSR + Service 스키마)
 // ============================================
-app.get('/login', (c) => {
-    return c.html(loginHtml);
-});
+app.get('/university-education', async (c) => {
+    let partnerList: Array<{ id: number; name: string; logo_url: string | null }> = [];
+    let perfCount = 0;
+    if (c.env.DB) {
+        const [puRes, epRes] = await Promise.allSettled([
+            c.env.DB.prepare('SELECT id, name, logo_url FROM partner_universities ORDER BY sort_order ASC, id ASC').all<{ id: number; name: string; logo_url: string | null }>(),
+            c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM education_performance').first<{ cnt?: number }>(),
+        ]);
+        if (puRes.status === 'fulfilled') partnerList = puRes.value.results || [];
+        if (epRes.status === 'fulfilled') perfCount = Number(epRes.value?.cnt || 0);
+    }
+    const partnerCountLabel = partnerList.length > 0 ? `${partnerList.length}+` : '30+';
+    const perfLabel = perfCount > 0 ? `${perfCount.toLocaleString('ko-KR')}+` : '800+';
+    const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
+    const serviceLd = `<script type="application/ld+json">${JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'Service',
+        name: '대학 산학협력·맞춤형 3D프린팅 교육',
+        provider: { '@id': `${origin}/#organization` },
+        serviceType: '대학 교과·비교과·캡스톤디자인 3D프린팅 교육',
+        areaServed: 'KR',
+        url: `${origin}/university-education`,
+        description: `협력 대학 ${partnerCountLabel}곳, 누적 교육실적 ${perfLabel}건 기반 산학협력 3D프린팅 실습·캡스톤·자격증 특강`,
+    }).replace(/</g, '\\u003c')}</script>`;
+    const renderPartnerBadge = (u: { name: string; logo_url: string | null }) =>
+        `<div class="inline-flex items-center justify-center px-8 py-4 bg-slate-50 rounded-xl border border-slate-200/70">`
+        + (u.logo_url
+            ? `<img src="${escapeAttr(u.logo_url)}" alt="${escapeAttr(u.name)}" loading="lazy" class="h-10 w-auto max-w-[140px] object-contain">`
+            : `<span class="font-bold text-slate-800">${escapeAttr(u.name)}</span>`)
+        + `</div>`;
+    const partnerTrackHtml = partnerList.length
+        ? partnerList.map(renderPartnerBadge).join('') + partnerList.map(renderPartnerBadge).join('')
+        : `<div class="text-slate-400 text-sm py-4">로딩 중...</div>`;
 
-app.get('/register', (c) => {
-    return c.html(registerHtml);
-});
-
-// ============================================
-// 대학맞춤교육 페이지
-// ============================================
-app.get('/university-education', (c) => {
-    return c.html(`
-                                                                                                                                                            <!DOCTYPE html>
-                                                                                                                                                            <html lang="ko">
-                                                                                                                                                                <head>
-                                                                                                                                                                    <meta charset="UTF-8">
-                                                                                                                                                                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                                                                                                                                                                            <title>대학맞춤교육 - 와우쓰리디홍대센터</title>
-                                                                                                                                                                            <link rel="stylesheet" href="/static/tailwind-app.css">
-<link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
-                                                                                                                                                                                </head>
-                                                                                                                                                                            <body class="bg-gray-50">
-                                                                                                                                                                                ${navigationHtml('courses')}
-
-                                                                                                                                                                                <!-- 헤더 -->
-                                                                                                                                                                                <div class="bg-gradient-to-r from-teal-600 to-cyan-600 text-white py-12">
-                                                                                                                                                                                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                                                                                                                                                                                        <h1 class="text-4xl font-bold mb-4 flex items-center">
-                                                                                                                                                                                            <i class="fas fa-university mr-4"></i>
-                                                                                                                                                                                            대학맞춤교육
-                                                                                                                                                                                        </h1>
-                                                                                                                                                                                        <p class="text-xl text-teal-100">대학교와 함께하는 미래 인재 양성 프로그램</p>
-                                                                                                                                                                                    </div>
-                                                                                                                                                                                </div>
-
-                                                                                                                                                                                <!-- 메인 컨텐츠 -->
-                                                                                                                                                                                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-                                                                                                                                                                                    <!-- 교육 소개 -->
-                                                                                                                                                                                    <div class="bg-white rounded-lg shadow-lg p-8 mb-12">
-                                                                                                                                                                                        <h2 class="text-3xl font-bold text-gray-800 mb-6">대학 특화 교육 프로그램</h2>
-                                                                                                                                                                                        <p class="text-gray-600 text-lg leading-relaxed mb-6">
-                                                                                                                                                                                            와우쓰리디홍대센터는 대학교와 협력하여 학생들의 실무 역량 강화를 위한
-                                                                                                                                                                                            산학협력 교육 프로그램을 운영합니다. 이론과 실습을 결합한 체계적인 커리큘럼으로
-                                                                                                                                                                                            취업 경쟁력을 높이고 창의적인 메이커를 양성합니다.
-                                                                                                                                                                                        </p>
-                                                                                                                                                                                        <div class="grid md:grid-cols-4 gap-6">
-                                                                                                                                                                                            <div class="text-center p-6 bg-teal-50 rounded-lg">
-                                                                                                                                                                                                <div class="text-4xl font-bold text-teal-600 mb-2">30+</div>
-                                                                                                                                                                                                <div class="text-gray-700">협력 대학</div>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                            <div class="text-center p-6 bg-cyan-50 rounded-lg">
-                                                                                                                                                                                                <div class="text-4xl font-bold text-cyan-600 mb-2">2,000+</div>
-                                                                                                                                                                                                <div class="text-gray-700">교육 학생 수</div>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                            <div class="text-center p-6 bg-blue-50 rounded-lg">
-                                                                                                                                                                                                <div class="text-4xl font-bold text-blue-600 mb-2">150+</div>
-                                                                                                                                                                                                <div class="text-gray-700">취업 연계</div>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                            <div class="text-center p-6 bg-indigo-50 rounded-lg">
-                                                                                                                                                                                                <div class="text-4xl font-bold text-indigo-600 mb-2">98%</div>
-                                                                                                                                                                                                <div class="text-gray-700">과정 이수율</div>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                        </div>
-                                                                                                                                                                                    </div>
-
-                                                                                                                                                                                    ${thinPageAeoBlockHtml([
-                                                                                                                                                                                        { q: '대학 산학협력 3D프린팅 교육이 가능한가요?', a: '가능합니다. 정규 교과·비교과·캡스톤·취업 연계형으로 설계하며, 장비·실습실 지원도 협의합니다. 문의는 /online-consulting 또는 02-3144-3137.' },
-                                                                                                                                                                                        { q: '학점 인정 과목도 개설하나요?', a: '대학 측 규정과 협의에 따라 학점 인정·전공 연계 커리큘럼을 구성할 수 있습니다. 세부안은 상담으로 확정합니다.' },
-                                                                                                                                                                                        { q: '기업교육·국비과정과 어떻게 다른가요?', a: '대학교육은 학사 일정·학습 성과에 맞춘 산학협력형입니다. 개인 국비과정은 /course-sessions, 기업 맞춤은 /corporate-education 을 보세요.' },
-                                                                                                                                                                                    ])}
-
-                                                                                                                                                                                    <!-- 교육 과정 -->
-                                                                                                                                                                                    <div class="mb-12">
-                                                                                                                                                                                        <h2 class="text-3xl font-bold text-gray-800 mb-8 text-center">교육 과정</h2>
-                                                                                                                                                                                        <div class="grid md:grid-cols-3 gap-6">
-                                                                                                                                                                                            <div class="bg-white rounded-lg shadow-lg p-8 hover:shadow-xl transition">
-                                                                                                                                                                                                <div class="flex items-center justify-center w-16 h-16 bg-teal-100 rounded-full mb-4">
-                                                                                                                                                                                                    <i class="fas fa-graduation-cap text-3xl text-teal-600"></i>
-                                                                                                                                                                                                </div>
-                                                                                                                                                                                                <h3 class="text-xl font-bold text-gray-800 mb-3">정규 교과목</h3>
-                                                                                                                                                                                                <ul class="space-y-2 text-gray-600 mb-4">
-                                                                                                                                                                                                    <li><i class="fas fa-check text-teal-600 mr-2"></i>학점 인정 과목 개설</li>
-                                                                                                                                                                                                    <li><i class="fas fa-check text-teal-600 mr-2"></i>전공 연계 커리큘럼</li>
-                                                                                                                                                                                                    <li><i class="fas fa-check text-teal-600 mr-2"></i>실습 장비 지원</li>
-                                                                                                                                                                                                </ul>
-                                                                                                                                                                                                <div class="text-primary-600 font-semibold">학기당 1~3학점</div>
-                                                                                                                                                                                            </div>
-
-                                                                                                                                                                                            <div class="bg-white rounded-lg shadow-lg p-8 hover:shadow-xl transition">
-                                                                                                                                                                                                <div class="flex items-center justify-center w-16 h-16 bg-cyan-100 rounded-full mb-4">
-                                                                                                                                                                                                    <i class="fas fa-certificate text-3xl text-cyan-600"></i>
-                                                                                                                                                                                                </div>
-                                                                                                                                                                                                <h3 class="text-xl font-bold text-gray-800 mb-3">자격증 특강</h3>
-                                                                                                                                                                                                <ul class="space-y-2 text-gray-600 mb-4">
-                                                                                                                                                                                                    <li><i class="fas fa-check text-cyan-600 mr-2"></i>3D프린터운용기능사</li>
-                                                                                                                                                                                                    <li><i class="fas fa-check text-cyan-600 mr-2"></i>오토데스크 ACU</li>
-                                                                                                                                                                                                    <li><i class="fas fa-check text-cyan-600 mr-2"></i>합격률 80% 이상</li>
-                                                                                                                                                                                                </ul>
-                                                                                                                                                                                                <div class="text-primary-600 font-semibold">1~2주 집중과정</div>
-                                                                                                                                                                                            </div>
-
-                                                                                                                                                                                            <div class="bg-white rounded-lg shadow-lg p-8 hover:shadow-xl transition">
-                                                                                                                                                                                                <div class="flex items-center justify-center w-16 h-16 bg-blue-100 rounded-full mb-4">
-                                                                                                                                                                                                    <i class="fas fa-project-diagram text-3xl text-blue-600"></i>
-                                                                                                                                                                                                </div>
-                                                                                                                                                                                                <h3 class="text-xl font-bold text-gray-800 mb-3">캡스톤 디자인</h3>
-                                                                                                                                                                                                <ul class="space-y-2 text-gray-600 mb-4">
-                                                                                                                                                                                                    <li><i class="fas fa-check text-blue-600 mr-2"></i>실무 프로젝트 수행</li>
-                                                                                                                                                                                                    <li><i class="fas fa-check text-blue-600 mr-2"></i>멘토링 및 컨설팅</li>
-                                                                                                                                                                                                    <li><i class="fas fa-check text-blue-600 mr-2"></i>작품 전시 및 발표</li>
-                                                                                                                                                                                                </ul>
-                                                                                                                                                                                                <div class="text-primary-600 font-semibold">한 학기 프로젝트</div>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                        </div>
-                                                                                                                                                                                    </div>
-
-                                                                                                                                                                                    <!-- 협력 모델 -->
-                                                                                                                                                                                    <div class="bg-gradient-to-r from-teal-600 to-blue-600 rounded-lg shadow-lg p-8 mb-12 text-white">
-                                                                                                                                                                                        <h2 class="text-3xl font-bold mb-8 text-center">산학협력 모델</h2>
-                                                                                                                                                                                        <div class="grid md:grid-cols-3 gap-8">
-                                                                                                                                                                                            <div class="text-center">
-                                                                                                                                                                                                <div class="w-20 h-20 bg-white bg-opacity-20 rounded-full flex items-center justify-center mx-auto mb-4">
-                                                                                                                                                                                                    <i class="fas fa-book text-4xl"></i>
-                                                                                                                                                                                                </div>
-                                                                                                                                                                                                <h4 class="font-bold text-xl mb-2">교육 과정 개발</h4>
-                                                                                                                                                                                                <p class="text-sm text-teal-100">대학 특성에 맞춘<br>맞춤형 커리큘럼 설계</p>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                            <div class="text-center">
-                                                                                                                                                                                                <div class="w-20 h-20 bg-white bg-opacity-20 rounded-full flex items-center justify-center mx-auto mb-4">
-                                                                                                                                                                                                    <i class="fas fa-chalkboard-teacher text-4xl"></i>
-                                                                                                                                                                                                </div>
-                                                                                                                                                                                                <h4 class="font-bold text-xl mb-2">강사 파견</h4>
-                                                                                                                                                                                                <p class="text-sm text-teal-100">실무 경험 풍부한<br>전문 강사진 지원</p>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                            <div class="text-center">
-                                                                                                                                                                                                <div class="w-20 h-20 bg-white bg-opacity-20 rounded-full flex items-center justify-center mx-auto mb-4">
-                                                                                                                                                                                                    <i class="fas fa-tools text-4xl"></i>
-                                                                                                                                                                                                </div>
-                                                                                                                                                                                                <h4 class="font-bold text-xl mb-2">장비 지원</h4>
-                                                                                                                                                                                                <p class="text-sm text-teal-100">최신 3D프린터 및<br>소프트웨어 제공</p>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                        </div>
-                                                                                                                                                                                    </div>
-
-                                                                                                                                                                                    <!-- 협력 대학 (오른쪽→왼쪽 슬라이드) -->
-                                                                                                                                                                                    <div class="bg-white rounded-lg shadow-lg p-8 mb-12 overflow-hidden">
-                                                                                                                                                                                        <h2 class="text-2xl font-bold text-gray-800 mb-6 text-center">주요 협력 대학</h2>
-                                                                                                                                                                                        <div class="partner-marquee-wrap overflow-hidden">
-                                                                                                                                                                                            <div id="partnerMarqueeTrack" class="partner-marquee-track flex gap-6 whitespace-nowrap">
-                                                                                                                                                                                                <!-- API로 채워짐 -->
-                                                                                                                                                                                                <div class="col-span-full text-center py-8 text-gray-400 text-sm">로딩 중...</div>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                        </div>
-                                                                                                                                                                                        <style>
-                                                                                                                                                                                            .partner-marquee-wrap { mask-image: linear-gradient(90deg, transparent, black 5%, black 95%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, black 5%, black 95%, transparent); }
-                                                                                                                                                                                            .partner-marquee-track { animation: partnerSlide 40s linear infinite; }
-                                                                                                                                                                                            .partner-marquee-track > * { flex-shrink: 0; }
-                                                                                                                                                                                            @keyframes partnerSlide { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
-                                                                                                                                                                                        </style>
-                                                                                                                                                                                        <script>
-                                                                                                                                                                                            (function() {
-                                                                                                                                                                                                fetch('/api/partner-universities').then(function(r) { return r.json(); }).then(function(res) {
-                                                                                                                                                                                                    var list = (res && res.data) ? res.data : [];
-                                                                                                                                                                                                    var track = document.getElementById('partnerMarqueeTrack');
-                                                                                                                                                                                                    if (!track) return;
-                                                                                                                                                                                                    if (list.length === 0) { track.innerHTML = '<div class="text-gray-400 text-sm py-4">등록된 협력대학이 없습니다.</div>'; return; }
-                                                                                                                                                                                                    var itemHtml = function(u) {
-                                                                                                                                                                                                        return '<div class="inline-flex items-center justify-center px-8 py-4 bg-gray-50 rounded-xl border border-gray-100">' +
-                                                                                                                                                                                                            (u.logo_url ? '<img src="' + u.logo_url.replace(/"/g, '&quot;') + '" alt="" class="h-10 w-auto max-w-[140px] object-contain">' : '<span class="font-semibold text-gray-800">' + (u.name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</span>') +
-                                                                                                                                                                                                            '</div>';
-                                                                                                                                                                                                    };
-                                                                                                                                                                                                    var html = list.map(itemHtml).join('') + list.map(itemHtml).join('');
-                                                                                                                                                                                                    track.innerHTML = html;
-                                                                                                                                                                                                }).catch(function() {
-                                                                                                                                                                                                    var track = document.getElementById('partnerMarqueeTrack');
-                                                                                                                                                                                                    if (track) track.innerHTML = '<div class="text-gray-500 text-sm py-4">목록을 불러올 수 없습니다.</div>';
-                                                                                                                                                                                                });
-                                                                                                                                                                                            })();
-                                                                                                                                                                                        </script>
-                                                                                                                                                                                    </div>
-
-                                                                                                                                                                                    <!-- 문의하기 -->
-                                                                                                                                                                                    <div class="bg-white rounded-lg shadow-lg p-8">
-                                                                                                                                                                                        <h2 class="text-2xl font-bold text-gray-800 mb-6 text-center">대학교육 협력 문의</h2>
-                                                                                                                                                                                        <div class="max-w-2xl mx-auto">
-                                                                                                                                                                                            <div class="grid md:grid-cols-2 gap-6 mb-6">
-                                                                                                                                                                                                <div class="text-center p-6 bg-gray-50 rounded-lg">
-                                                                                                                                                                                                    <i class="fas fa-phone text-3xl text-primary-600 mb-3"></i>
-                                                                                                                                                                                                    <h4 class="font-bold text-gray-800 mb-2">전화 문의</h4>
-                                                                                                                                                                                                    <p class="text-gray-600">02-3144-3137</p>
-                                                                                                                                                                                                    <p class="text-sm text-gray-500 mt-1">산학협력 담당자</p>
-                                                                                                                                                                                                </div>
-                                                                                                                                                                                                <div class="text-center p-6 bg-gray-50 rounded-lg">
-                                                                                                                                                                                                    <i class="fas fa-envelope text-3xl text-primary-600 mb-3"></i>
-                                                                                                                                                                                                    <h4 class="font-bold text-gray-800 mb-2">이메일 문의</h4>
-                                                                                                                                                                                                    <p class="text-gray-600">3dcookiehd@naver.com</p>
-                                                                                                                                                                                                    <p class="text-sm text-gray-500 mt-1">24시간 접수 가능</p>
-                                                                                                                                                                                                </div>
-                                                                                                                                                                                            </div>
-                                                                                                                                                                                            <a href="/online-consulting" class="block w-full bg-primary-600 text-white text-center py-4 rounded-lg font-semibold hover:bg-primary-700 transition text-lg">
-                                                                                                                                                                                                협력 제안서 신청하기
-                                                                                                                                                                                            </a>
-                                                                                                                                                                                        </div>
-                                                                                                                                                                                    </div>
-                                                                                                                                                                                </div>
-
-                                                                                                                                                                                <!-- 푸터 -->
-                                                                                                                                                                                ${footerHtml()}
-                                                                                                                                                                            </body>
-                                                                                                                                                                        </html>
-                                                                                                                                                                        `);
+    return c.html(layoutHtml(
+        '대학 맞춤형 교육',
+        `
+        <div class="bg-gradient-to-r from-teal-600 to-cyan-600 text-white py-12">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                ${publicBreadcrumbNavHtml('/university-education', { light: true })}
+                <h1 class="text-3xl sm:text-4xl font-bold mb-4 flex items-center">
+                    <i class="fas fa-university mr-4" aria-hidden="true"></i>
+                    대학 맞춤형 교육
+                </h1>
+                <p class="aeo-direct-answer text-lg sm:text-xl text-teal-100">협력 대학 ${partnerCountLabel}곳과 함께하는 정규 교과·비교과·캡스톤디자인·자격증 특강 산학협력 프로그램입니다.</p>
+            </div>
+        </div>
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+            <div class="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-6 sm:p-8 mb-12">
+                <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-4">대학 특화 교육 프로그램</h2>
+                <p class="text-slate-600 text-base sm:text-lg leading-relaxed mb-6">
+                    와우쓰리디홍대센터는 대학교와 협력하여 학생들의 실무 역량 강화를 위한 산학협력 3D프린팅·3D모델링 교육 프로그램을 운영합니다.
+                </p>
+                <div class="grid md:grid-cols-3 gap-6">
+                    <div class="text-center p-6 bg-teal-50 rounded-2xl">
+                        <div class="text-4xl font-black text-teal-600 mb-2">${partnerCountLabel}</div>
+                        <div class="text-slate-700 font-bold">등록 협력 대학</div>
+                    </div>
+                    <div class="text-center p-6 bg-cyan-50 rounded-2xl">
+                        <div class="text-4xl font-black text-cyan-600 mb-2">${perfLabel}</div>
+                        <div class="text-slate-700 font-bold">누적 교육 실적 (건)</div>
+                    </div>
+                    <div class="text-center p-6 bg-indigo-50 rounded-2xl">
+                        <div class="text-4xl font-black text-indigo-600 mb-2">산학 맞춤</div>
+                        <div class="text-slate-700 font-bold">정규교과·캡스톤·자격특강</div>
+                    </div>
+                </div>
+            </div>
+            ${thinPageAeoBlockHtml([
+                { q: '대학 산학협력 3D프린팅 교육이 가능한가요?', a: '가능합니다. 정규 교과·비교과·캡스톤·취업 연계형으로 설계하며, 장비·실습실 지원도 협의합니다. 문의는 /online-consulting 또는 02-3144-3137.' },
+                { q: '학점 인정 과목도 개설하나요?', a: '대학 측 규정과 협의에 따라 학점 인정·전공 연계 커리큘럼을 구성할 수 있습니다. 세부안은 상담으로 확정합니다.' },
+                { q: '기업교육·국비과정과 어떻게 다른가요?', a: '대학교육은 학사 일정·학습 성과에 맞춘 산학협력형입니다. 개인 국비과정은 /course-sessions, 기업 맞춤은 /corporate-education 을 보세요.' },
+            ])}
+            <div class="mb-12">
+                <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 mb-8 text-center">교육 과정</h2>
+                <div class="grid md:grid-cols-3 gap-6">
+                    <div class="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-8 hover:shadow-md transition">
+                        <div class="flex items-center justify-center w-14 h-14 bg-teal-100 rounded-2xl mb-4"><i class="fas fa-graduation-cap text-2xl text-teal-600"></i></div>
+                        <h3 class="text-xl font-bold text-slate-900 mb-3">정규 교과목</h3>
+                        <ul class="space-y-2 text-slate-600 mb-4 text-sm">
+                            <li><i class="fas fa-check text-teal-600 mr-2"></i>학점 인정 과목 개설</li>
+                            <li><i class="fas fa-check text-teal-600 mr-2"></i>전공 연계 커리큘럼</li>
+                            <li><i class="fas fa-check text-teal-600 mr-2"></i>실습 장비 지원</li>
+                        </ul>
+                        <div class="text-primary-700 font-bold text-sm">학기당 1~3학점</div>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-8 hover:shadow-md transition">
+                        <div class="flex items-center justify-center w-14 h-14 bg-cyan-100 rounded-2xl mb-4"><i class="fas fa-certificate text-2xl text-cyan-600"></i></div>
+                        <h3 class="text-xl font-bold text-slate-900 mb-3">자격증 특강</h3>
+                        <ul class="space-y-2 text-slate-600 mb-4 text-sm">
+                            <li><i class="fas fa-check text-cyan-600 mr-2"></i>3D프린터운용기능사</li>
+                            <li><i class="fas fa-check text-cyan-600 mr-2"></i>오토데스크 ACU</li>
+                            <li><i class="fas fa-check text-cyan-600 mr-2"></i>실기 작업형 집중 지도</li>
+                        </ul>
+                        <div class="text-primary-700 font-bold text-sm">1~2주 집중과정</div>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-slate-200/70 shadow-sm p-8 hover:shadow-md transition">
+                        <div class="flex items-center justify-center w-14 h-14 bg-blue-100 rounded-2xl mb-4"><i class="fas fa-project-diagram text-2xl text-blue-600"></i></div>
+                        <h3 class="text-xl font-bold text-slate-900 mb-3">캡스톤 디자인</h3>
+                        <ul class="space-y-2 text-slate-600 mb-4 text-sm">
+                            <li><i class="fas fa-check text-blue-600 mr-2"></i>실무 시제품 프로젝트 수행</li>
+                            <li><i class="fas fa-check text-blue-600 mr-2"></i>멘토링 및 출력 컨설팅</li>
+                            <li><i class="fas fa-check text-blue-600 mr-2"></i>작품 전시 및 발표</li>
+                        </ul>
+                        <div class="text-primary-700 font-bold text-sm">한 학기 프로젝트</div>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-8 mb-12 overflow-hidden">
+                <h2 class="text-2xl font-bold text-slate-900 mb-6 text-center">주요 협력 대학</h2>
+                <div class="partner-marquee-wrap overflow-hidden">
+                    <div id="partnerMarqueeTrack" data-ssr="${partnerList.length ? '1' : '0'}" class="partner-marquee-track flex gap-6 whitespace-nowrap">
+                        ${partnerTrackHtml}
+                    </div>
+                </div>
+                <style>
+                    .partner-marquee-wrap { mask-image: linear-gradient(90deg, transparent, black 5%, black 95%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, black 5%, black 95%, transparent); }
+                    .partner-marquee-track { animation: partnerSlide 40s linear infinite; }
+                    .partner-marquee-track > * { flex-shrink: 0; }
+                    @keyframes partnerSlide { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+                </style>
+                <script>
+                    (function() {
+                        var track = document.getElementById('partnerMarqueeTrack');
+                        if (!track || track.dataset.ssr === '1') return;
+                        fetch('/api/partner-universities').then(function(r) { return r.json(); }).then(function(res) {
+                            var list = (res && res.data) ? res.data : [];
+                            if (list.length === 0) { track.innerHTML = '<div class="text-gray-400 text-sm py-4">등록된 협력대학이 없습니다.</div>'; return; }
+                            var itemHtml = function(u) {
+                                return '<div class="inline-flex items-center justify-center px-8 py-4 bg-gray-50 rounded-xl border border-gray-100">' +
+                                    (u.logo_url ? '<img src="' + u.logo_url.replace(/"/g, '&quot;') + '" alt="' + (u.name || '').replace(/"/g, '&quot;') + '" class="h-10 w-auto max-w-[140px] object-contain">' : '<span class="font-semibold text-gray-800">' + (u.name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</span>') +
+                                    '</div>';
+                            };
+                            track.innerHTML = list.map(itemHtml).join('') + list.map(itemHtml).join('');
+                        }).catch(function() {
+                            track.innerHTML = '<div class="text-gray-500 text-sm py-4">목록을 불러올 수 없습니다.</div>';
+                        });
+                    })();
+                </script>
+            </div>
+            <div class="bg-white rounded-3xl border border-slate-200/70 shadow-sm p-8">
+                <h2 class="text-2xl font-bold text-slate-900 mb-6 text-center">대학교육 협력 문의</h2>
+                <div class="max-w-2xl mx-auto">
+                    <div class="grid md:grid-cols-2 gap-6 mb-6">
+                        <div class="text-center p-6 bg-slate-50 rounded-2xl">
+                            <i class="fas fa-phone text-2xl text-primary-600 mb-3"></i>
+                            <h3 class="font-bold text-slate-900 mb-1">전화 문의</h3>
+                            <p class="text-slate-700 font-bold"><a href="tel:02-3144-3137" class="hover:underline">02-3144-3137</a></p>
+                            <p class="text-xs text-slate-500 mt-1">산학협력 담당자</p>
+                        </div>
+                        <div class="text-center p-6 bg-slate-50 rounded-2xl">
+                            <i class="fas fa-envelope text-2xl text-primary-600 mb-3"></i>
+                            <h3 class="font-bold text-slate-900 mb-1">이메일 문의</h3>
+                            <p class="text-slate-700 font-bold"><a href="mailto:${PRIMARY_EMAIL}" class="hover:underline">${PRIMARY_EMAIL}</a></p>
+                            <p class="text-xs text-slate-500 mt-1">24시간 접수 가능</p>
+                        </div>
+                    </div>
+                    <a href="/online-consulting" class="block w-full bg-primary-700 text-white text-center py-4 rounded-2xl font-bold hover:bg-primary-800 transition text-lg">협력 제안서 신청하기</a>
+                </div>
+            </div>
+        </div>
+        `,
+        'courses',
+        serviceLd,
+    ));
 });
 
 

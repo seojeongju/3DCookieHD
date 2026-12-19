@@ -8,6 +8,8 @@ import {
 } from '../utils/education_performance_sync';
 import { normalizeGalleryTitleKey } from '../utils/gallery_title_normalize';
 import { importRemoteImageFromUrl } from './upload';
+import { resolveIndexNowKey, submitIndexNow } from '../utils/indexnow';
+import { SITE_ORIGIN } from '../utils/seo';
 
 const app = new Hono<{ Bindings: Bindings; Variables: { user: JWTPayload } }>();
 
@@ -857,6 +859,18 @@ app.post('/', async (c) => {
         } catch (syncErr) {
           console.error('POST /api/posts: education_performance sync failed', syncErr);
         }
+      }
+    }
+
+    if (st === 'published' && ['notice', 'news', 'event', 'faq'].includes(String(cat))) {
+      const origin = (c.env.SITE_URL || SITE_ORIGIN).replace(/\/$/, '');
+      const targetPath = cat === 'faq' ? '/faq' : `/posts/${newPostId}`;
+      try {
+        c.executionCtx.waitUntil(
+          resolveIndexNowKey(c.env, DB).then((key) => submitIndexNow(origin, key, [targetPath, '/rss.xml']))
+        );
+      } catch {
+        // executionCtx가 없는 환경(로컬 테스트 등)에서는 무시
       }
     }
 

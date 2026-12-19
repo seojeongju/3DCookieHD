@@ -1,5 +1,44 @@
 import { footerHtml } from './footer';
 import { navigationHtml } from './components/navigation';
+import { publicBreadcrumbNavHtml, SITE_ORIGIN } from '../utils/seo';
+
+export type GallerySsrItem = {
+    id: number;
+    title: string;
+    imageUrl?: string | null;
+    authorName?: string | null;
+    dateText?: string | null;
+    excerpt?: string | null;
+};
+
+function escProto(v: unknown): string {
+    return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderPrototypeSsrCards(items: GallerySsrItem[]): string {
+    if (!items.length) {
+        return `<div class="col-span-full py-20 text-center"><i class="fas fa-spinner fa-spin text-4xl text-primary-300 mb-4"></i><p class="text-gray-400 font-bold">시제품 사진을 불러오는 중입니다...</p></div>`;
+    }
+    return items.map((item) => {
+        const title = escProto(item.title || '시제품 제작 사례');
+        const img = (item.imageUrl || '').trim();
+        const media = img
+            ? `<img src="${escProto(img)}" alt="${title} 3D프린팅 시제품" loading="lazy" class="w-full h-full object-cover group-hover:scale-105 transition duration-500">`
+            : `<div class="w-full h-full flex flex-col items-center justify-center bg-slate-800 text-slate-300"><i class="fas fa-cube text-4xl mb-2"></i><span class="text-[10px] font-black tracking-widest uppercase opacity-70">PROTOTYPE</span></div>`;
+        const meta = [item.authorName || '와우쓰리디', item.dateText || ''].filter(Boolean).join(' · ');
+        return `<article class="group rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition bg-white border border-gray-100 flex flex-col">`
+            + `<div class="w-full aspect-square bg-gray-200 relative overflow-hidden shrink-0">${media}</div>`
+            + `<div class="p-5 flex-1 flex flex-col justify-between">`
+            + `<h2 class="font-bold text-gray-800 truncate text-base">${title}</h2>`
+            + (item.excerpt ? `<p class="text-xs text-gray-500 mt-1 line-clamp-2">${escProto(item.excerpt)}</p>` : '')
+            + `<p class="text-xs font-medium text-gray-400 mt-2">${escProto(meta)}</p>`
+            + `</div></article>`;
+    }).join('');
+}
 
 export const prototypeGalleryHtml = `
 <!DOCTYPE html>
@@ -10,6 +49,7 @@ export const prototypeGalleryHtml = `
     <title>시제품 제작 사진 - 와우쓰리디홍대센터</title>
     <link rel="stylesheet" href="/static/tailwind-app.css">
 <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
+    {{PROTO_JSONLD}}
     <style>
       .gallery-modal-body {
         scrollbar-width: thin;
@@ -58,10 +98,11 @@ export const prototypeGalleryHtml = `
             <div class="absolute bottom-0 left-0 w-64 h-64 bg-amber-500 rounded-full blur-[80px] -ml-32 -mb-32"></div>
         </div>
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
+            ${publicBreadcrumbNavHtml('/prototype-gallery', { light: true })}
             <span class="px-3 py-1 bg-amber-500 text-gray-900 text-[10px] font-black rounded-full mb-4 inline-block uppercase tracking-widest">PROTOTYPE</span>
             <h1 class="text-5xl font-black mb-6 tracking-tight">시제품 제작 사진</h1>
-            <p class="text-xl text-primary-100 max-w-2xl mx-auto font-medium leading-relaxed">
-                3D 프린팅으로 제작한 시제품과 프로젝트 결과물을 소개합니다.
+            <p class="aeo-direct-answer text-xl text-primary-100 max-w-2xl mx-auto font-medium leading-relaxed">
+                3D프린팅으로 제작한 시제품과 프로젝트 결과물을 소개합니다.{{PROTO_TOTAL_NOTE}}
             </p>
         </div>
     </div>
@@ -77,13 +118,19 @@ export const prototypeGalleryHtml = `
 
     <!-- 갤러리 -->
     <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-16">
-        <div id="galleryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
-            <div class="col-span-full py-20 text-center">
-                <i class="fas fa-spinner fa-spin text-4xl text-primary-300 mb-4"></i>
-                <p class="text-gray-400 font-bold">시제품 사진을 불러오는 중입니다...</p>
-            </div>
+        <div id="galleryGrid" data-ssr="{{PROTO_SSR_FLAG}}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+            {{PROTO_SSR_CARDS}}
         </div>
         <div id="pagination" class="mt-12 flex justify-center"></div>
+        <section class="mt-12 rounded-[2.5rem] border border-slate-200/60 bg-white p-6 sm:p-8 shadow-sm" aria-label="시제품 제작 교육 안내">
+            <h2 class="text-lg font-black tracking-tight text-slate-900 mb-2">3D프린팅 시제품 제작 교육이 필요하신가요?</h2>
+            <p class="text-sm text-slate-600 leading-7 mb-4">와우쓰리디는 아이디어 스케치부터 3D모델링(Fusion 360·Blender), FDM/SLA 출력, 후가공 및 실리콘 몰드 복제까지 실무 중심 시제품 제작 교육을 운영합니다.</p>
+            <div class="flex flex-wrap gap-3 text-sm">
+                <a href="/guides/prototype" class="inline-flex items-center rounded-xl bg-primary-700 px-5 py-2.5 font-bold text-white hover:bg-primary-800 transition">시제품 제작 교육 가이드</a>
+                <a href="/course-sessions" class="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 px-5 py-2.5 font-bold text-slate-700 hover:bg-slate-100 transition">모집 중인 과정 보기</a>
+                <a href="/online-consulting" class="inline-flex items-center rounded-xl border border-indigo-200 bg-indigo-50 px-5 py-2.5 font-bold text-indigo-700 hover:bg-indigo-100 transition">교육·제작 상담 신청</a>
+            </div>
+        </section>
     </main>
 
     <!-- 상세 모달 (고도화된 UI/UX) -->
@@ -228,7 +275,9 @@ export const prototypeGalleryHtml = `
                 var res = await fetch('/api/posts?category=prototype&status=published&limit=100');
                 var result = await res.json();
                 if (!result.success) {
-                    document.getElementById('galleryGrid').innerHTML = '<div class="col-span-full py-20 text-center text-red-500">데이터를 불러오는데 실패했습니다.</div>';
+                    var gEl = document.getElementById('galleryGrid');
+                    if (gEl && gEl.dataset.ssr === '1') return;
+                    gEl.innerHTML = '<div class="col-span-full py-20 text-center text-red-500">데이터를 불러오는데 실패했습니다.</div>';
                     return;
                 }
                 var raw = (result.data || []).map(function(p) {
@@ -430,3 +479,25 @@ export const prototypeGalleryHtml = `
 </body>
 </html>
 `;
+
+/** 시제품 제작 갤러리 SSR 렌더링 */
+export function renderPrototypeGalleryHtml(ssrItems: GallerySsrItem[] = [], totalCount = 0): string {
+    const jsonLd = ssrItems.length
+        ? `<script type="application/ld+json">${JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'ImageGallery',
+            name: '와우쓰리디 3D프린팅 시제품 제작 사례',
+            url: `${SITE_ORIGIN}/prototype-gallery`,
+            associatedMedia: ssrItems.filter((i) => i.imageUrl).slice(0, 16).map((item) => ({
+                '@type': 'ImageObject',
+                name: item.title,
+                contentUrl: String(item.imageUrl || '').startsWith('http') ? item.imageUrl : `${SITE_ORIGIN}${String(item.imageUrl || '').startsWith('/') ? '' : '/'}${item.imageUrl}`,
+            })),
+        }).replace(/</g, '\\u003c')}</script>`
+        : '';
+    return prototypeGalleryHtml
+        .replace('{{PROTO_JSONLD}}', jsonLd)
+        .replace('{{PROTO_TOTAL_NOTE}}', totalCount > 0 ? ` (누적 ${totalCount.toLocaleString('ko-KR')}건)` : '')
+        .replace('{{PROTO_SSR_FLAG}}', ssrItems.length ? '1' : '0')
+        .replace('{{PROTO_SSR_CARDS}}', renderPrototypeSsrCards(ssrItems));
+}

@@ -76,7 +76,7 @@ export function locationsHtml(options?: {
             faqs: [
                 { q: '전주에서 3D프린팅을 배울 수 있나요?', a: '전북 전주시 덕진구 반룡로 109 207호 와우쓰리디 전주센터에서 3D프린팅 교육을 운영합니다. 상세는 /locations/jeonju.' },
                 { q: '전주센터도 국비지원이 되나요?', a: '개설 회차에 따라 내일배움카드(국비지원) 적용이 가능합니다. 상담 시 해당 회차 기준으로 안내합니다.' },
-                { q: '전주센터 연락처는?', a: '대표 상담 전화 02-3144-3137, 이메일 wow3d16@naver.com으로 문의하시면 전주센터 일정을 안내합니다.' },
+                { q: '전주센터 연락처는?', a: '대표 상담 전화 02-3144-3137, 이메일 3dcookiehd@naver.com (보조: wow3d16@naver.com)으로 문의하시면 전주센터 일정을 안내합니다.' },
             ],
         },
     } as const;
@@ -84,7 +84,7 @@ export function locationsHtml(options?: {
         { q: '와우쓰리디는 어디에 있나요?', a: '홍대(서울 마포 상수)·구미(경북)·전주(전북) 3개 센터에서 3D프린팅 교육을 운영합니다. 센터별 주소·지도는 <a href="/locations/hongdae" class="font-bold text-primary-700 hover:underline">홍대</a>·<a href="/locations/gumi" class="font-bold text-primary-700 hover:underline">구미</a>·<a href="/locations/jeonju" class="font-bold text-primary-700 hover:underline">전주</a> 페이지를 보세요.' },
         { q: '홍대·구미·전주 중 어디서 배워야 하나요?', a: '거주·통학 편의가 가까운 센터를 고르면 됩니다. 과정 개설 여부는 센터·회차마다 다르므로 <a href="/course-sessions" class="font-bold text-primary-700 hover:underline">교육과정 목록</a>과 전화 02-3144-3137로 확인하세요.' },
         { q: '모든 센터에서 내일배움카드·기능사 과정이 있나요?', a: '국민내일배움카드(국비지원)와 3D프린터운용기능사 대비 과정은 개설 회차에 따라 센터별로 안내합니다. 제도 설명은 <a href="/guides/national-support" class="font-bold text-primary-700 hover:underline">국비지원 가이드</a>·<a href="/guides/craftsman-license" class="font-bold text-primary-700 hover:underline">기능사 가이드</a>를 참고하세요.' },
-        { q: '오시는 길·연락처 요약은?', a: '홍대 02-3144-3137(독막로 93 4층), 구미 054-464-3137(산호대로 253), 전주는 대표 전화로 일정 안내. 이메일 wow3d16@naver.com.' },
+        { q: '오시는 길·연락처 요약은?', a: '홍대 02-3144-3137(독막로 93 4층), 구미 054-464-3137(산호대로 253), 전주는 대표 전화로 일정 안내. 이메일 3dcookiehd@naver.com (보조: wow3d16@naver.com).' },
     ];
     const copy = isHub
         ? {
@@ -241,7 +241,7 @@ export function locationsHtml(options?: {
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">이메일</span>
-                                    <span>wow3d16@naver.com</span>
+                                    <span>3dcookiehd@naver.com <span class="text-xs text-gray-400">(보조: wow3d16@naver.com)</span></span>
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">상담시간</span>
@@ -322,7 +322,7 @@ export function locationsHtml(options?: {
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">이메일</span>
-                                    <span>wow3d16@naver.com</span>
+                                    <span>3dcookiehd@naver.com <span class="text-xs text-gray-400">(보조: wow3d16@naver.com)</span></span>
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">상담시간</span>
@@ -393,7 +393,7 @@ export function locationsHtml(options?: {
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">이메일</span>
-                                    <span>wow3d16@naver.com</span>
+                                    <span>3dcookiehd@naver.com <span class="text-xs text-gray-400">(보조: wow3d16@naver.com)</span></span>
                                 </li>
                                 <li class="flex items-start">
                                     <span class="font-bold w-20 flex-shrink-0">상담시간</span>

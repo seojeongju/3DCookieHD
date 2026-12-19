@@ -378,12 +378,14 @@ export function courseSessionsListHtml(rows: PublicSessionCard[] = [], headExtra
         .replace('<div id="sessionsList" class="grid', `<div id="sessionsList" data-ssr="${hasRows ? '1' : '0'}" class="grid`);
 }
 
-/** 연동 홈페이지용 과전 상세 (id는 클라이언트에서 채움) */
+/** 연동 홈페이지용 과정 상세 SSR 데이터 */
 export type CourseDetailSsr = {
     title: string;
     summary: string;
     /** 서버에서 미리 보여 줄 과정 정보 (검색엔진이 JS 없이 읽는 본문) */
     courseName?: string | null;
+    sessionNumber?: number | string | null;
+    sessionName?: string | null;
     categoryName?: string | null;
     status?: string | null;
     startDate?: string | null;
@@ -391,12 +393,48 @@ export type CourseDetailSsr = {
     location?: string | null;
     instructorName?: string | null;
     totalHours?: number | string | null;
+    totalDays?: number | string | null;
     timeStart?: string | null;
     timeEnd?: string | null;
     daysOfWeek?: string | null;
     targetAudience?: string | null;
     detailDescription?: string | null;
+    imageUrl?: string | null;
+    syllabusUrl?: string | null;
+    ncsCurriculum?: Array<{ type: string; name: string; codes: string[] }>;
 };
+
+function sanitizeRichHtml(raw?: string | null): string {
+    if (!raw) return '';
+    return String(raw)
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+}
+
+function renderNcsCurriculumTable(items?: Array<{ type: string; name: string; codes: string[] }>): string {
+    if (!items || !items.length) return '';
+    const rows = items.map((item) => {
+        const isNcs = String(item.type || '').toLowerCase() === 'ncs';
+        const badge = isNcs
+            ? '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black bg-indigo-100 text-indigo-700">NCS 전공</span>'
+            : '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-700">비NCS 실무</span>';
+        const codesText = item.codes && item.codes.length ? item.codes.join(', ') : '-';
+        return '<tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50/70">'
+            + '<td class="py-3 px-4 whitespace-nowrap">' + badge + '</td>'
+            + '<td class="py-3 px-4 font-bold text-slate-800 text-sm">' + esc(item.name) + '</td>'
+            + '<td class="py-3 px-4 text-xs text-slate-500 font-mono">' + esc(codesText) + '</td>'
+            + '</tr>';
+    }).join('');
+    return '<section class="bg-white rounded-[2.5rem] shadow-xl shadow-slate-200/50 p-6 sm:p-8 border border-slate-100" aria-label="NCS 승인 교과목 및 능력단위">'
+        + '<h2 class="text-xl font-black text-slate-800 mb-2 flex items-center gap-2">'
+        + '<span class="w-2 h-6 bg-indigo-600 rounded-full"></span>NCS 승인 커리큘럼·교과목</h2>'
+        + '<p class="text-sm text-slate-500 mb-5">고용노동부 승인 과정 편성 기준의 주요 교과목 및 능력단위 구성입니다.</p>'
+        + '<div class="overflow-x-auto rounded-2xl border border-slate-200/70">'
+        + '<table class="w-full text-left border-collapse">'
+        + '<thead class="bg-slate-50 text-xs font-bold text-slate-600 uppercase border-b border-slate-200">'
+        + '<tr><th class="py-3 px-4">구분</th><th class="py-3 px-4">교과목명</th><th class="py-3 px-4">능력단위 코드</th></tr>'
+        + '</thead><tbody>' + rows + '</tbody></table></div></section>';
+}
 
 /** 상세 페이지 본문에 남길 과정 정보 표 + 설명 */
 function renderDetailFacts(ssr: CourseDetailSsr | undefined, source: 'session' | 'general'): string {
@@ -468,11 +506,86 @@ export function courseSessionDetailHtml(
     ssr?: CourseDetailSsr,
 ) {
     const fallbackTitle = source === 'general' ? `일반 교육과정 ${id}` : `3D프린팅 국비지원 과정 ${id}`;
-    const ssrTitle = escapeHtmlText(ssr?.title || fallbackTitle);
+    const displayName = [
+        ssr?.courseName || '',
+        ssr?.sessionNumber ? `${ssr.sessionNumber}회차` : '',
+        ssr?.sessionName || '',
+    ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    const ssrTitle = escapeHtmlText(displayName || ssr?.title || fallbackTitle);
     const ssrSummary = escapeHtmlText(
         ssr?.summary ||
             '와우쓰리디에서 운영하는 3D프린팅·3D모델링 교육 과정입니다. 내일배움카드(국비지원)·기능사 대비 일정과 장소를 확인하세요.',
     );
+    const hasSsrReady = Boolean(ssr && (ssr.courseName || ssr.detailDescription || ssr.startDate));
+    const st = String(ssr?.status || '').toLowerCase();
+    const isCompleted = st === 'completed' || st === 'closed';
+    const stLabel = statusLabel(ssr?.status) || (source === 'general' ? '일반과정' : '모집중');
+    const stColor = statusColor(ssr?.status || (source === 'general' ? 'in_progress' : 'recruiting'));
+    const period = periodText(ssr?.startDate, ssr?.endDate);
+    const campusLoc = ssr?.location || '와우쓰리디홍대센터';
+    const instructor = ssr?.instructorName || '전임 강사';
+    const totalHoursText = ssr?.totalHours ? `${ssr.totalHours}시간${ssr.totalDays ? ` (${ssr.totalDays}일)` : ''}` : '-';
+    const imgUrl = (ssr?.imageUrl || '').trim() || '/static/hero1.jpg';
+    const isCraftsman = /기능사|운용기능사|국가자격/.test(ssrTitle);
+    const syllabusBtnHtml = ssr?.syllabusUrl
+        ? `<a href="${esc(ssr.syllabusUrl)}" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center px-6 py-4 bg-white border-2 border-primary-600 text-primary-600 font-bold rounded-2xl hover:bg-primary-50 transition shadow-sm"><i class="fas fa-file-pdf mr-2"></i>수업계획서 확인하기</a>`
+        : '';
+    const detailHtmlBody = ssr?.detailDescription
+        ? sanitizeRichHtml(ssr.detailDescription)
+        : '<div class="py-10 text-center text-slate-400 tracking-tight"><i class="fas fa-info-circle text-4xl mb-4 block opacity-20"></i>상세 커리큘럼 안내 자료는 온라인 상담 또는 전화(02-3144-3137)로 안내해 드립니다.</div>';
+    const extraMetaRows: Array<[string, string]> = [];
+    if (ssr?.timeStart && ssr?.timeEnd) extraMetaRows.push(['교육 시간대', `${ssr.timeStart} ~ ${ssr.timeEnd}`]);
+    if (ssr?.daysOfWeek) extraMetaRows.push(['교육 요일', String(ssr.daysOfWeek)]);
+    if (ssr?.categoryName) extraMetaRows.push(['과정 분류', String(ssr.categoryName)]);
+    if (ssr?.targetAudience) extraMetaRows.push(['교육 대상', String(ssr.targetAudience)]);
+    const extraMetaHtml = extraMetaRows.length
+        ? '<dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 mt-6 pt-5 border-t border-slate-100">'
+            + extraMetaRows.map(([k, v]) => `<div class="flex gap-3 py-1.5"><dt class="w-24 shrink-0 text-xs font-bold text-slate-400">${esc(k)}</dt><dd class="text-sm font-bold text-slate-700">${esc(v)}</dd></div>`).join('')
+            + '</dl>'
+        : '';
+
+    const courseFaqs = [
+        {
+            q: `${displayName || ssr?.title || '이 과정'}은 국민내일배움카드로 수강할 수 있나요?`,
+            a: source === 'general'
+                ? '일반 교육과정으로 운영되며, 회차 및 기관 지원 사업 여부에 따라 수강료 조건이 달라집니다. 정확한 비용은 전화(02-3144-3137) 또는 온라인 상담으로 안내합니다.'
+                : '국민내일배움카드(5년 300만 원 한도, 특정 대상 최대 500만 원) 적용 시 일반 훈련 기준 자기부담금 0~55% 범위에서 수강할 수 있습니다. 정확한 훈련비와 지원율은 고용24 공지 및 개인 심사 결과가 우선합니다.',
+        },
+        {
+            q: '교육 일정과 장소는 어디인가요?',
+            a: `${period !== '일정 미정' ? `교육 기간은 ${period}이며, ` : ''}교육 장소는 ${campusLoc}입니다. 세부 시간표와 준비물은 개강 안내 시 개별 통보합니다.`,
+        },
+        {
+            q: isCraftsman ? '3D프린터운용기능사 자격 취득과 연계되나요?' : '비전공자나 입문자도 수강할 수 있나요?',
+            a: isCraftsman
+                ? '네. 본 과정은 한국산업인력공단(큐넷) 시행 3D프린터운용기능사 실기 작업형 대비를 중심으로 모델링·슬라이싱·출력·후가공 실습을 진행합니다.'
+                : '입문자부터 실무자까지 단계별 실습으로 따라올 수 있도록 구성되어 있습니다. 사전 학습 상담은 02-3144-3137 또는 온라인 상담으로 요청하세요.',
+        },
+        {
+            q: '수강 신청은 어떻게 진행하나요?',
+            a: '고용24에서 국민내일배움카드 발급 및 과정 신청 후, 와우쓰리디 온라인 상담(/online-consulting) 또는 전화(02-3144-3137)로 등록 절차를 마무리하시면 됩니다.',
+        },
+    ];
+    const faqJsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: courseFaqs.map((item) => ({
+            '@type': 'Question',
+            name: item.q,
+            acceptedAnswer: { '@type': 'Answer', text: item.a },
+        })),
+    };
+    const faqCardsHtml = courseFaqs.map((item, idx) => `
+        <details class="group rounded-2xl border border-slate-200/70 bg-slate-50/50 overflow-hidden"${idx === 0 ? ' open' : ''}>
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-4 p-4 sm:p-5 font-black text-sm sm:text-base text-slate-900">
+                <span><span class="mr-2 text-primary-600">Q${idx + 1}.</span>${esc(item.q)}</span>
+                <i class="fas fa-chevron-down text-slate-400 text-xs transition-transform group-open:rotate-180" aria-hidden="true"></i>
+            </summary>
+            <div class="border-t border-slate-200/60 bg-white px-4 sm:px-5 py-4 text-sm text-slate-700 leading-7">${esc(item.a)}</div>
+        </details>`).join('');
+    const ncsTableHtml = renderNcsCurriculumTable(ssr?.ncsCurriculum);
+    const breadcrumbPath = source === 'general' ? `/courses/${id}` : `/course-sessions/${id}`;
+
     let html = `
 <!DOCTYPE html>
 <html lang="ko">
@@ -484,6 +597,7 @@ export function courseSessionDetailHtml(
     <link rel="stylesheet" href="/static/tailwind-app.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css"></noscript>
+    <script type="application/ld+json">${JSON.stringify(faqJsonLd).replace(/</g, '\\u003c')}</script>
     <style>
         .glass-card { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(10px); }
         .info-grid-icon { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: #f0f7ff; color: #4a90e2; }
@@ -495,11 +609,25 @@ export function courseSessionDetailHtml(
 <body class="bg-slate-50 font-sans leading-relaxed text-slate-900">
     ` + _navigationHtml('course-sessions') + `
 
-    <div id="detailContent">
-        <div class="max-w-6xl mx-auto px-4 py-12" id="ssrCourseDetail">
-            ${publicBreadcrumbNavHtml(source === 'general' ? `/courses/${id}` : `/course-sessions/${id}`)}
-            <p class="text-xs font-black uppercase tracking-wider text-primary-600 mb-3">${source === 'general' ? '일반 교육과정' : '국비지원·내일배움카드 과정'}</p>
-            ${(ssr?.status === 'completed' || ssr?.status === 'closed') ? `
+    <div id="detailContent" data-ssr-ready="${hasSsrReady ? '1' : '0'}">
+        <!-- Hero Section -->
+        <div class="relative min-h-[210px] sm:min-h-[250px] overflow-hidden bg-slate-900">
+            <img src="/static/hero1.jpg" alt="" class="absolute inset-0 w-full h-full object-cover opacity-45">
+            <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-900/60 to-slate-900/40"></div>
+            <div class="relative max-w-6xl mx-auto px-4 py-10 sm:py-12">
+                ${publicBreadcrumbNavHtml(breadcrumbPath, { light: true })}
+                <div class="flex flex-wrap items-center gap-2 mb-3">
+                    <span class="course-badge text-white ${stColor} text-[11px]">${esc(stLabel)}</span>
+                    <span class="course-badge bg-white/20 backdrop-blur-md text-white border border-white/30 text-[11px]">${source === 'general' ? '일반직무' : '국비지원·내일배움카드'}</span>
+                    ${isCraftsman ? '<span class="course-badge bg-violet-600/90 text-white text-[11px]">국가자격 대비</span>' : ''}
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-black text-white leading-tight drop-shadow-sm">${ssrTitle}</h1>
+                <p class="aeo-direct-answer mt-3 text-sm sm:text-base text-slate-100/95 leading-relaxed max-w-3xl">${ssrSummary}</p>
+            </div>
+        </div>
+
+        <div class="max-w-6xl mx-auto px-4 py-8 sm:py-10">
+            ${isCompleted ? `
             <div class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 flex flex-wrap items-center justify-between gap-3">
                 <div class="text-sm text-amber-900">
                     <strong class="font-black"><i class="fas fa-info-circle mr-1.5" aria-hidden="true"></i>이 회차는 교육이 종료되었습니다.</strong>
@@ -507,44 +635,115 @@ export function courseSessionDetailHtml(
                 </div>
                 <a href="/course-sessions" class="inline-flex items-center rounded-xl bg-amber-600 hover:bg-amber-700 px-4 py-2 text-xs font-black text-white transition">모집 중 과정 보기</a>
             </div>` : ''}
-            <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 mb-4">${ssrTitle}</h1>
-            <p class="text-slate-600 leading-relaxed max-w-3xl mb-6">${ssrSummary}</p>
-            <div class="flex flex-wrap gap-2.5 text-sm mb-8">
-                <a href="/online-consulting" class="inline-flex items-center gap-2 rounded-xl bg-primary-700 hover:bg-primary-800 px-5 py-3 font-bold text-white shadow-sm transition"><i class="fas fa-comments text-xs" aria-hidden="true"></i>온라인 상담 신청</a>
-                <a href="tel:02-3144-3137" class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-3 font-bold text-white shadow-sm transition"><i class="fas fa-phone text-xs" aria-hidden="true"></i>전화 상담 02-3144-3137</a>
-                <a href="https://www.work24.go.kr" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-5 py-3 font-bold text-indigo-800 transition"><i class="fas fa-external-link-alt text-xs" aria-hidden="true"></i>고용24 수강신청</a>
-                <a href="/course-sessions" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-3 font-bold text-slate-700 transition">과정 목록</a>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <!-- 1. 주요 교육 정보 카드 -->
+                <div class="lg:col-span-2">
+                    <div class="bg-white rounded-[2.5rem] shadow-xl shadow-slate-200/50 p-6 sm:p-8 border border-slate-100 h-full flex flex-col">
+                        <h2 class="text-xl font-black text-slate-800 mb-6 flex items-center gap-2">
+                            <span class="w-2 h-6 bg-primary-600 rounded-full"></span>주요 교육 정보</h2>
+                        <dl class="grid grid-cols-1 md:grid-cols-2 gap-y-6 gap-x-10">
+                            <div class="flex items-start gap-4"><div class="info-grid-icon"><i class="far fa-calendar-check"></i></div><div><dt class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">교육기간</dt><dd class="text-base font-black text-slate-800">${esc(period)}</dd></div></div>
+                            <div class="flex items-start gap-4"><div class="info-grid-icon"><i class="far fa-clock"></i></div><div><dt class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">총 교육시간</dt><dd class="text-base font-black text-slate-800">${esc(totalHoursText)}</dd></div></div>
+                            <div class="flex items-start gap-4"><div class="info-grid-icon"><i class="fas fa-map-marker-alt"></i></div><div><dt class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">교육장소</dt><dd class="text-base font-black text-slate-800">${esc(campusLoc)}</dd></div></div>
+                            <div class="flex items-start gap-4"><div class="info-grid-icon"><i class="fas fa-user-tie"></i></div><div><dt class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">담당강사</dt><dd class="text-base font-black text-slate-800">${esc(instructor)}</dd></div></div>
+                        </dl>
+                        ${extraMetaHtml}
+                        <div class="mt-auto flex flex-wrap gap-3 border-t border-slate-100 pt-7">
+                            <a href="/online-consulting" class="w-full sm:w-auto inline-flex items-center justify-center px-7 py-4 bg-primary-700 text-white font-black rounded-2xl hover:bg-primary-800 transition shadow-lg"><i class="fas fa-paper-plane mr-2"></i>수강 신청 / 온라인 상담</a>
+                            <a href="tel:02-3144-3137" class="w-full sm:w-auto inline-flex items-center justify-center px-6 py-4 bg-emerald-600 text-white font-black rounded-2xl hover:bg-emerald-700 transition shadow-sm"><i class="fas fa-phone mr-2"></i>전화 02-3144-3137</a>
+                            <a href="https://www.work24.go.kr" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center px-6 py-4 bg-indigo-50 text-indigo-800 border border-indigo-200 font-black rounded-2xl hover:bg-indigo-100 transition"><i class="fas fa-external-link-alt mr-2"></i>고용24 신청</a>
+                            ${syllabusBtnHtml}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. 대표 이미지 카드 -->
+                <div class="lg:col-span-1">
+                    <div class="bg-white rounded-3xl shadow-xl shadow-slate-200/50 overflow-hidden border border-slate-100 h-full flex flex-col">
+                        <a href="${esc(imgUrl)}" target="_blank" rel="noopener noreferrer" class="relative group cursor-zoom-in bg-slate-50 flex-1 flex items-center justify-center min-h-[240px]">
+                            <img src="${esc(imgUrl)}" alt="${ssrTitle} 대표 이미지" width="600" height="400" class="w-full h-full object-contain group-hover:scale-105 transition duration-500">
+                            <div class="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition flex items-center justify-center"><i class="fas fa-search-plus text-white text-3xl opacity-0 group-hover:opacity-100 transition duration-300"></i></div>
+                        </a>
+                        <div class="p-4">
+                            <div class="flex items-center justify-between mb-1"><span class="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">대표이미지</span><span class="text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">VIEW</span></div>
+                            <p class="font-bold text-slate-800 text-xs line-clamp-1">${ssrTitle}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. 상세 커리큘럼 및 NCS 표 -->
+                <div class="lg:col-span-2 space-y-8">
+                    <div class="bg-white rounded-[2.5rem] shadow-xl shadow-slate-200/50 p-6 sm:p-10 border border-slate-100">
+                        <h2 class="text-xl font-black text-slate-800 mb-6 flex items-center gap-2">
+                            <span class="w-2 h-6 bg-primary-600 rounded-full"></span>과정 상세 커리큘럼</h2>
+                        <div class="prose prose-slate max-w-none prose-img:rounded-3xl prose-headings:font-black prose-p:leading-relaxed prose-strong:text-slate-900 prose-a:text-primary-600 font-medium">${detailHtmlBody}</div>
+                    </div>
+                    ${ncsTableHtml}
+                    <div class="flex justify-start pt-2">
+                        <a href="/course-sessions" class="inline-flex items-center gap-2 px-6 py-3 bg-slate-200 text-slate-700 font-bold rounded-2xl hover:bg-primary-600 hover:text-white transition group"><i class="fas fa-arrow-left transition group-hover:-translate-x-1"></i> 목록으로 돌아가기</a>
+                    </div>
+                </div>
+
+                <!-- 4. 우측 상담 사이드바 -->
+                <div class="lg:col-span-1">
+                    <div class="sticky top-24 space-y-6">
+                        <div class="bg-gradient-to-br from-primary-600 to-blue-700 rounded-3xl shadow-xl shadow-primary-500/20 p-8 text-white relative overflow-hidden">
+                            <i class="fas fa-phone-alt absolute -right-4 -bottom-4 text-7xl opacity-10" aria-hidden="true"></i>
+                            <h3 class="text-lg font-black mb-2 tracking-tight">상담이 필요하신가요?</h3>
+                            <p class="text-white/85 text-sm mb-6 leading-relaxed font-medium">망설이지 말고 문의주세요.<br>전문 상담원이 과정을 안내해드립니다.</p>
+                            <div class="space-y-3">
+                                <a href="tel:02-3144-3137" class="flex items-center gap-3 bg-white/10 hover:bg-white/20 transition p-3 rounded-2xl border border-white/20">
+                                    <div class="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-primary-600"><i class="fas fa-phone-alt"></i></div>
+                                    <div><p class="text-[10px] font-bold text-white/75">홍대·대표 상담 직통</p><p class="text-sm font-black tracking-wider">02-3144-3137</p></div>
+                                </a>
+                                <a href="/online-consulting" class="flex items-center gap-3 bg-white text-primary-700 p-3 rounded-2xl font-black text-sm justify-center hover:bg-slate-100 transition shadow-lg">온라인 신청하기</a>
+                            </div>
+                        </div>
+                        <div class="bg-white rounded-3xl border border-slate-200/60 p-6 shadow-sm">
+                            <h3 class="text-sm font-black text-slate-900 mb-3">관련 가이드 바로가기</h3>
+                            <ul class="space-y-2 text-sm text-slate-600">
+                                <li><a href="/guides/national-support" class="font-bold text-primary-700 hover:underline">국비지원·내일배움카드 가이드 &rarr;</a></li>
+                                <li><a href="/guides/craftsman-license" class="font-bold text-primary-700 hover:underline">3D프린터운용기능사 가이드 &rarr;</a></li>
+                                <li><a href="/locations" class="font-bold text-primary-700 hover:underline">홍대·구미·전주 오시는 길 &rarr;</a></li>
+                                <li><a href="/faq" class="font-bold text-primary-700 hover:underline">자주 묻는 질문 (FAQ) &rarr;</a></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
             </div>
-            ${renderDetailFacts(ssr, source)}
-            <section class="mt-8 rounded-[2.5rem] border border-slate-200/60 bg-white p-6 shadow-sm" aria-label="수강료·국비지원 및 신청 절차">
-                <h2 class="text-lg font-black tracking-tight text-slate-900 mb-3">수강료·국비지원 및 신청 3단계</h2>
-                <div class="grid md:grid-cols-2 gap-6 text-sm text-slate-700 leading-7">
-                    <div class="rounded-2xl bg-slate-50 p-4 border border-slate-100">
-                        <h3 class="font-black text-slate-900 mb-2">수강료 및 자기부담금 안내</h3>
-                        <p>${source === 'general'
-                            ? '일반 교육과정 수강료는 커리큘럼·실습 재료 구성에 따라 다르며, 전화(02-3144-3137) 또는 온라인 상담 시 상세 견적을 안내해 드립니다.'
-                            : '국민내일배움카드(5년 300만 원 한도, 특정 대상 최대 500만 원) 적용 시 일반 훈련 기준 자부담 0~55%로 수강할 수 있습니다. 회차별 정확한 훈련비·지원율·자부담은 <a href="https://www.work24.go.kr" target="_blank" rel="noopener noreferrer" class="text-primary-700 font-bold underline">고용24</a> 및 <a href="/guides/national-support" class="text-primary-700 font-bold underline">국비지원 가이드</a>에서 확인하세요.'
-                        }</p>
-                    </div>
-                    <div class="rounded-2xl bg-indigo-50/60 p-4 border border-indigo-100">
-                        <h3 class="font-black text-slate-900 mb-2">수강 신청 3단계</h3>
-                        <ol class="list-decimal list-inside space-y-1">
-                            <li><strong>카드 발급</strong>: 고용24에서 국민내일배움카드 신청·발급</li>
-                            <li><strong>고용24 수강신청</strong>: 과정 검색 후 신청 및 센터 전화·온라인 상담</li>
-                            <li><strong>개강 등록</strong>: 수강 확정 안내 및 오리엔테이션 참석</li>
-                        </ol>
-                    </div>
-                </div>
-            </section>
-            <section class="mt-8 rounded-[2.5rem] border border-slate-200/60 bg-white p-6 shadow-sm" aria-label="자주 묻는 질문">
-                <h2 class="text-lg font-black tracking-tight text-slate-900 mb-3">이 과정, 자주 묻는 질문</h2>
-                <div class="space-y-3 text-sm text-slate-700 leading-7">
-                    <p><strong class="text-slate-900">내일배움카드로 수강할 수 있나요?</strong> 회차·개인 심사에 따라 국민내일배움카드(국비지원) 적용이 가능할 수 있습니다. 정확한 여부는 고용24 공지 및 상담 시 해당 회차 기준으로 안내합니다.</p>
-                    <p><strong class="text-slate-900">기능사 자격과 관련이 있나요?</strong> 과정명에 기능사·운용기능사·국가자격이 포함되면 3D프린터운용기능사 실기 대비 성격이 강합니다. 자세한 시험 안내는 <a href="/guides/craftsman-license" class="text-primary-700 font-bold">기능사 가이드</a>를 보세요.</p>
-                    <p><strong class="text-slate-900">수강 신청은 어떻게 하나요?</strong> <a href="/online-consulting" class="text-primary-700 font-bold">온라인 상담</a>, 전화 <a href="tel:02-3144-3137" class="text-primary-700 font-bold">02-3144-3137</a> 또는 <a href="https://www.work24.go.kr" target="_blank" rel="noopener noreferrer" class="text-primary-700 font-bold">고용24</a>에서 신청할 수 있습니다.</p>
-                </div>
-            </section>
         </div>
+    </div>
+
+    <!-- SSR 고정 AEO 영역 (#detailContent 바깥에 배치하여 JS 덮어쓰기로 소실되지 않도록 보장) -->
+    <div class="max-w-6xl mx-auto px-4 pb-16 space-y-8">
+        <section class="rounded-[2.5rem] border border-slate-200/60 bg-white p-6 sm:p-8 shadow-sm" aria-label="수강료·국비지원 및 신청 절차">
+            <h2 class="text-lg font-black tracking-tight text-slate-900 mb-4">수강료·국비지원 및 신청 3단계</h2>
+            <div class="grid md:grid-cols-2 gap-6 text-sm text-slate-700 leading-7">
+                <div class="rounded-2xl bg-slate-50 p-5 border border-slate-100">
+                    <h3 class="font-black text-slate-900 mb-2">수강료 및 자기부담금 안내</h3>
+                    <p>${source === 'general'
+                        ? '일반 교육과정 수강료는 커리큘럼·실습 재료 구성에 따라 다르며, 전화(02-3144-3137) 또는 온라인 상담 시 상세 견적을 안내해 드립니다.'
+                        : '국민내일배움카드(5년 300만 원 한도, 특정 대상 최대 500만 원) 적용 시 일반 훈련 기준 자부담 0~55%로 수강할 수 있습니다. 회차별 정확한 훈련비·지원율·자부담은 <a href="https://www.work24.go.kr" target="_blank" rel="noopener noreferrer" class="text-primary-700 font-bold underline">고용24</a> 및 <a href="/guides/national-support" class="text-primary-700 font-bold underline">국비지원 가이드</a>에서 확인하세요.'
+                    }</p>
+                </div>
+                <div class="rounded-2xl bg-indigo-50/60 p-5 border border-indigo-100">
+                    <h3 class="font-black text-slate-900 mb-2">수강 신청 3단계</h3>
+                    <ol class="list-decimal list-inside space-y-1">
+                        <li><strong>카드 발급</strong>: 고용24에서 국민내일배움카드 신청·발급</li>
+                        <li><strong>고용24 수강신청</strong>: 과정 검색 후 신청 및 센터 전화·온라인 상담</li>
+                        <li><strong>개강 등록</strong>: 수강 확정 안내 및 오리엔테이션 참석</li>
+                    </ol>
+                </div>
+            </div>
+        </section>
+
+        <section class="rounded-[2.5rem] border border-slate-200/60 bg-white p-6 sm:p-8 shadow-sm" aria-label="이 과정 자주 묻는 질문">
+            <h2 class="text-lg font-black tracking-tight text-slate-900 mb-4">이 과정, 자주 묻는 질문</h2>
+            <div class="space-y-3">
+                ${faqCardsHtml}
+            </div>
+        </section>
     </div>
 
     ` + _footerHtml() + `
@@ -552,25 +751,26 @@ export function courseSessionDetailHtml(
     <script>
         var sessionId = ` + JSON.stringify(id) + `;
         var source = ` + JSON.stringify(source) + `;
-        
+
         function formatDetail() {
+            var container = document.getElementById('detailContent');
+            if (!container) return;
+            // 서버에서 풀 SSR이 완료된 경우 불필요한 DOM 덮어쓰기를 방지 (CLS=0 및 브레드크럼/NCS 보존)
+            if (container.dataset.ssrReady === '1') {
+                return;
+            }
             fetch('/api/course-sessions/public/' + sessionId + '?source=' + source)
                 .then(function(r) { return r.json(); })
                 .then(function(res) {
-                    var container = document.getElementById('detailContent');
                     if (!res.success || !res.data) {
                         container.innerHTML = '<div class="min-h-[60vh] flex items-center justify-center"><div class="text-center"><div class="bg-white p-10 rounded-3xl shadow-lg inline-block"><i class="fas fa-exclamation-triangle text-5xl text-amber-500 mb-4"></i><p class="text-xl font-bold text-slate-800">과정 정보를 찾을 수 없습니다.</p><a href="/course-sessions" class="inline-block mt-6 px-6 py-2 bg-primary-600 text-white rounded-xl shadow-md hover:bg-primary-700 transition">목록으로 돌아가기</a></div></div></div>';
                         return;
                     }
-                    
                     var s = res.data;
                     var dn = (s.course_name || '').trim();
-                    if (s.session_number) dn += ' + ' + s.session_number + '회차';
-                    if (s.session_name) dn += ' + ' + s.session_name;
+                    if (s.session_number) dn += ' ' + s.session_number + '회차';
+                    if (s.session_name) dn += ' ' + s.session_name;
                     var nameEsc = dn.replace(/</g, '&lt;').replace(/"/g, '&quot;');
-                    
-                    document.title = dn + ' #' + sessionId + ' - 와우쓰리디홍대센터';
-                    
                     var statusMap = {
                         recruiting: { label: '모집중', color: 'bg-emerald-500' },
                         in_progress: { label: '진행중', color: 'bg-blue-500' },
@@ -581,77 +781,36 @@ export function courseSessionDetailHtml(
                     };
                     var status = statusMap[s.status] || { label: s.status, color: 'bg-slate-500' };
                     var imgUrl = (s.image_url || s.main_slide_image_url || s.course_list_image_url || '').trim() || '/static/hero1.jpg';
-                    
                     var start = (s.training_start_date || '').trim();
                     var end = (s.training_end_date || '').trim();
                     var dateStr = start && end ? (new Date(start).toLocaleDateString('ko-KR') + ' ~ ' + new Date(end).toLocaleDateString('ko-KR')) : (start ? new Date(start).toLocaleDateString('ko-KR') + ' 시작' : '상시 모집');
-                    
-                    var syllabusBtn = (s.syllabus_exposure === 'expose' && (s.url_plan || s.url_detail_plan)) ? 
-                        '<a href="' + (s.url_plan || s.url_detail_plan || '#').replace(/"/g, '&quot;') + '" target="_blank" class="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 bg-white border-2 border-primary-600 text-primary-600 font-bold rounded-2xl hover:bg-primary-50 transition shadow-sm">' +
-                        '<i class="fas fa-file-pdf mr-2"></i>수업계획서 확인하기</a>' : '';
-
-                    var inner = "";
-                    inner += "<!-- Hero Section -->";
-                    inner += "<div class='relative h-[180px] sm:h-[220px] overflow-hidden'>";
-                    inner += "<img src='/static/hero1.jpg' alt='' class='w-full h-full object-cover brightness-50 transition duration-700'>";
-                    inner += "<div class='absolute inset-0 bg-gradient-to-t from-slate-50 via-slate-50/20 to-transparent'></div>";
-                    inner += "<div class='absolute inset-x-0 bottom-0 max-w-6xl mx-auto px-4 mb-8 sm:mb-12'>";
-                    inner += "<div class='mb-2'>"; // 네비게이션 제거 및 여백 축소
-                    inner += "<div class='flex flex-wrap items-center gap-2 mb-2'>";
-                    inner += "<span class='course-badge text-white " + status.color + " font-extrabold text-[10px]'>" + status.label + "</span>";
-                    inner += "<span class='course-badge bg-white/20 backdrop-blur-md text-white border border-white/30 font-extrabold font-black text-[10px]'>" + (source === "general" ? "일반직무" : "국비지원") + "</span>";
-                    inner += "</div>";
-                    inner += "<h1 class='text-xl sm:text-2xl font-black text-slate-800 leading-tight drop-shadow-sm line-clamp-1'>" + nameEsc + "</h1>";
-                    inner += "</div>";
-                    inner += "</div>";
-                    inner += "</div>";
-                    inner += "<!-- Main Content Container -->";
-                    inner += "<div class='max-w-6xl mx-auto px-4 py-12 relative z-10 grid grid-cols-1 lg:grid-cols-3 gap-8'>";
-                    inner += "<!-- 1. Info Summary Card -->";
-                    inner += "<div class='lg:col-span-2'>";
-                    inner += "<div class='bg-white rounded-[2.5rem] shadow-xl shadow-slate-200/50 p-6 sm:p-8 border border-slate-100 overflow-hidden h-full flex flex-col'>";
-                    inner += "<h2 class='text-xl font-black text-slate-800 mb-8 flex items-center gap-2'>";
-                    inner += "<span class='w-2 h-6 bg-primary-600 rounded-full'></span>주요 교육 정보</h2>";
-                    inner += "<div class='grid grid-cols-1 md:grid-cols-2 gap-y-8 gap-x-12'>";
-                    inner += "<!-- 기간 --><div class='flex items-start gap-4'><div class='info-grid-icon'><i class='far fa-calendar-check'></i></div><div><dt class='text-sm font-bold text-slate-400 uppercase tracking-wider mb-1'>교육기간</dt><dd class='text-base font-bold text-slate-800 font-black font-extrabold font-bold'>" + dateStr + "</dd></div></div>";
-                    inner += "<!-- 시간 --><div class='flex items-start gap-4'><div class='info-grid-icon'><i class='far fa-clock'></i></div><div><dt class='text-sm font-bold text-slate-400 uppercase tracking-wider mb-1'>총 교육시간</dt><dd class='text-base font-bold text-slate-800 mr-2 font-black font-extrabold font-bold font-black'>" + (s.total_hours ? s.total_hours + "시간" : "-") + "</dd></div></div>";
-                    inner += "<!-- 장소 --><div class='flex items-start gap-4'><div class='info-grid-icon'><i class='fas fa-map-marker-alt'></i></div><div><dt class='text-sm font-bold text-slate-400 uppercase tracking-wider mb-1'>교육장소</dt><dd class='text-base font-bold text-slate-800 font-bold italic font-black font-bold'>" + (s.location || "와우쓰리디홍대센터").replace(/</g, "&lt;") + "</dd></div></div>";
-                    inner += "<!-- 강사 --><div class='flex items-start gap-4'><div class='info-grid-icon'><i class='fas fa-user-tie'></i></div><div><dt class='text-sm font-bold text-slate-400 uppercase tracking-wider mb-1'>담당강사</dt><dd class='text-base font-bold text-slate-800 font-black italic font-bold'>" + (s.instructor_name || "전임 강사").replace(/</g, "&lt;") + "</dd></div></div>";
-                    inner += "</div>";
-                    inner += "<div class='mt-auto flex flex-wrap gap-3 border-t border-slate-50 pt-8'>";
-                    inner += "<a href='/online-consulting' class='w-full sm:w-auto inline-flex items-center justify-center px-7 py-4 bg-primary-700 text-white font-black rounded-2xl hover:bg-primary-800 transition shadow-lg'><i class='fas fa-paper-plane mr-2'></i>수강 신청 / 온라인 상담</a>";
-                    inner += "<a href='tel:02-3144-3137' class='w-full sm:w-auto inline-flex items-center justify-center px-6 py-4 bg-emerald-600 text-white font-black rounded-2xl hover:bg-emerald-700 transition shadow-sm'><i class='fas fa-phone mr-2'></i>전화 02-3144-3137</a>";
-                    inner += "<a href='https://www.work24.go.kr' target='_blank' rel='noopener noreferrer' class='w-full sm:w-auto inline-flex items-center justify-center px-6 py-4 bg-indigo-50 text-indigo-800 border border-indigo-200 font-black rounded-2xl hover:bg-indigo-100 transition'><i class='fas fa-external-link-alt mr-2'></i>고용24 신청</a>";
-                    inner += syllabusBtn;
-                    inner += "</div></div></div>";
-                    inner += "<!-- 2. Representative Image Card -->";
-                    inner += "<div class='lg:col-span-1'>";
-                    inner += "<div class='bg-white rounded-3xl shadow-xl shadow-slate-200/50 overflow-hidden border border-slate-100 h-full flex flex-col'>";
-                    inner += "<div class='relative group cursor-zoom-in bg-slate-50 flex-1' onclick=\\"window.open('" + imgUrl + "', '_blank')\\"><img src='" + imgUrl + "' alt='" + nameEsc + "' width='600' height='400' class='w-full h-full object-contain group-hover:scale-105 transition duration-500'><div class='absolute inset-0 bg-black/0 group-hover:bg-black/20 transition flex items-center justify-center'><i class='fas fa-search-plus text-white text-3xl opacity-0 group-hover:opacity-100 transition duration-300'></i></div></div>";
-                    inner += "<div class='p-4'><div class='flex items-center justify-between mb-1'><span class='text-[10px] font-bold text-slate-400 uppercase tracking-tighter'>대표이미지</span><span class='text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded'>VIEW</span></div><h4 class='font-bold text-slate-800 text-xs line-clamp-1'>" + nameEsc + "</h4></div></div></div>";
-                    inner += "<!-- 3. Description Section -->";
-                    inner += "<div class='lg:col-span-2 space-y-8'>";
-                    inner += "<div class='bg-white rounded-[2.5rem] shadow-xl shadow-slate-200/50 p-6 sm:p-10 border border-slate-100'>";
-                    inner += "<h2 class='text-xl font-black text-slate-800 mb-8 flex items-center gap-2'>";
-                    inner += "<span class='w-2 h-6 bg-primary-600 rounded-full'></span>과정 상세 커리큘럼</h2>";
-                    inner += "<div class='prose prose-slate max-w-none prose-img:rounded-3xl prose-headings:font-black prose-p:leading-relaxed prose-strong:text-slate-900 prose-a:text-primary-600 font-medium'>" + (s.course_detail_description || "<div class='py-12 text-center text-slate-400 tracking-tight'><i class='fas fa-info-circle text-4xl mb-4 block opacity-20'></i>등록된 상세 설명이 없습니다. 자세한 사항은 상담문의 바랍니다.</div>") + "</div>";
-                    inner += "</div><div class='flex justify-start pt-4'><a href='/course-sessions' class='inline-flex items-center gap-2 px-6 py-3 bg-slate-200 text-slate-600 font-bold rounded-2xl hover:bg-primary-500 hover:text-white transition group font-bold'><i class='fas fa-arrow-left transition group-hover:-translate-x-1'></i> 목록으로 돌아가기</a></div></div>";
-                    inner += "<!-- 4. Floating Contact Sidebar -->";
-                    inner += "<div class='lg:col-span-1'>";
-                    inner += "<div class='sticky top-24 space-y-6'>";
-                    inner += "<div class='bg-gradient-to-br from-primary-600 to-blue-700 rounded-3xl shadow-xl shadow-primary-500/20 p-8 text-white relative overflow-hidden'><i class='fas fa-phone-alt absolute -right-4 -bottom-4 text-7xl opacity-10'></i><h3 class='text-lg font-black mb-2 tracking-tight'>상담이 필요하신가요?</h3><p class='text-white/80 text-sm mb-6 leading-normal font-medium font-bold'>망설이지 말고 문의주세요.<br>전문 상담원이 과정을 안내해드립니다.</p><div class='space-y-3'>";
-                    inner += "<a href='tel:02-3144-3137' class='flex items-center gap-3 bg-white/10 hover:bg-white/20 transition p-3 rounded-2xl border border-white/20'><div class='w-10 h-10 rounded-xl bg-white flex items-center justify-center text-primary-600'><i class='fas fa-phone-alt'></i></div><div><p class='text-[10px] font-bold text-white/60 font-black'>홍대센터 직통</p><p class='text-sm font-black tracking-wider'>02-3144-3137</p></div></a>";
-                    inner += "<a href='/online-consulting' class='flex items-center gap-3 bg-white text-primary-600 p-3 rounded-2xl font-black text-sm justify-center hover:bg-slate-100 transition shadow-lg font-black font-extrabold'>온라인 신청하기</a>";
-                    inner += "</div></div></div></div></div>";
-                    
+                    var syllabusBtn = (s.syllabus_exposure === 'expose' && (s.url_plan || s.url_detail_plan)) ?
+                        '<a href="' + (s.url_plan || s.url_detail_plan || '#').replace(/"/g, '&quot;') + '" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center px-6 py-4 bg-white border-2 border-primary-600 text-primary-600 font-bold rounded-2xl hover:bg-primary-50 transition shadow-sm"><i class="fas fa-file-pdf mr-2"></i>수업계획서 확인하기</a>' : '';
+                    var inner = "<div class='max-w-6xl mx-auto px-4 py-10 grid grid-cols-1 lg:grid-cols-3 gap-8'>" +
+                        "<div class='lg:col-span-2 bg-white rounded-[2.5rem] shadow-xl p-6 sm:p-8 border border-slate-100'>" +
+                        "<span class='course-badge text-white " + status.color + " text-[11px]'>" + status.label + "</span>" +
+                        "<h1 class='text-2xl sm:text-3xl font-black text-slate-900 mt-3 mb-6'>" + nameEsc + "</h1>" +
+                        "<dl class='grid grid-cols-1 md:grid-cols-2 gap-4 mb-6'>" +
+                        "<div><dt class='text-xs font-bold text-slate-400'>교육기간</dt><dd class='font-bold text-slate-800'>" + dateStr + "</dd></div>" +
+                        "<div><dt class='text-xs font-bold text-slate-400'>총 교육시간</dt><dd class='font-bold text-slate-800'>" + (s.total_hours ? s.total_hours + "시간" : "-") + "</dd></div>" +
+                        "<div><dt class='text-xs font-bold text-slate-400'>교육장소</dt><dd class='font-bold text-slate-800'>" + (s.location || "와우쓰리디홍대센터").replace(/</g, "&lt;") + "</dd></div>" +
+                        "<div><dt class='text-xs font-bold text-slate-400'>담당강사</dt><dd class='font-bold text-slate-800'>" + (s.instructor_name || "전임 강사").replace(/</g, "&lt;") + "</dd></div>" +
+                        "</dl><div class='flex flex-wrap gap-3 pt-4 border-t border-slate-100'>" +
+                        "<a href='/online-consulting' class='px-6 py-3 bg-primary-700 text-white font-bold rounded-xl'>온라인 상담 신청</a>" +
+                        "<a href='tel:02-3144-3137' class='px-6 py-3 bg-emerald-600 text-white font-bold rounded-xl'>02-3144-3137</a>" +
+                        syllabusBtn + "</div></div>" +
+                        "<div class='lg:col-span-1 bg-white rounded-3xl shadow-xl overflow-hidden border border-slate-100'>" +
+                        "<img src='" + imgUrl.replace(/"/g, "&quot;") + "' alt='" + nameEsc + "' class='w-full h-full object-contain bg-slate-50 min-h-[240px]'></div>" +
+                        "<div class='lg:col-span-3 bg-white rounded-[2.5rem] shadow-xl p-6 sm:p-10 border border-slate-100 prose max-w-none'>" +
+                        (s.course_detail_description || "<p class='text-slate-500'>등록된 상세 설명이 없습니다. 상담으로 안내해 드립니다.</p>") +
+                        "</div></div>";
                     container.innerHTML = inner;
                 })
                 .catch(function(err) {
                     console.error(err);
-                    document.getElementById('detailContent').innerHTML = '<div class="min-h-[60vh] flex items-center justify-center"><div class="text-center bg-white p-12 rounded-3xl shadow-lg border border-red-50"><i class="fas fa-times-circle text-5xl text-red-400 mb-4"></i><p class="text-gray-600 font-bold">오류가 발생했습니다. 잠시 후 다시 시도해주세요.</p><a href="/course-sessions" class="inline-block mt-6 text-primary-600 font-medium">과정 목록 보기</a></div></div>';
                 });
         }
-        
+
         document.addEventListener('DOMContentLoaded', formatDetail);
     </script>
 </body>

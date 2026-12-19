@@ -13,6 +13,10 @@ export type Bindings = {
   GOOGLE_SITE_VERIFICATION?: string;
   /** 네이버 서치어드바이저 HTML 메타태그 인증 코드 */
   NAVER_SITE_VERIFICATION?: string;
+  /** Bing Webmaster Tools HTML 메타태그 인증 코드 */
+  BING_SITE_VERIFICATION?: string;
+  /** IndexNow 즉시 색인 제출 키 */
+  INDEXNOW_KEY?: string;
   /** 공공데이터포털 NCS API 인증키 (선택). 설정 시 /api/ncs/search 에서 실제 API 호출 */
   NCS_API_KEY?: string;
   /** NCS 기준정보조회 API base URL (선택). 미설정 시 api.data.go.kr/openapi/15128213/v1 사용 */

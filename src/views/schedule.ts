@@ -1,4 +1,48 @@
 import { navigationHtml } from './components/navigation';
+import { footerHtml } from './footer';
+import { publicBreadcrumbNavHtml, SITE_ORIGIN } from '../utils/seo';
+
+export type ScheduleSsrItem = {
+    id: number;
+    category?: string | null;
+    target_audience?: string | null;
+    course_name: string;
+    session_number?: number | null;
+    session_name?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    start_time?: string | null;
+    end_time?: string | null;
+    days_of_week?: string | null;
+    status?: string | null;
+};
+
+function escSch(v: unknown): string {
+    return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderScheduleSsrRows(items: ScheduleSsrItem[]): string {
+    if (!items.length) return '';
+    return items.map((s) => {
+        const displayName = [s.course_name, s.session_name || ''].filter(Boolean).join(' ').trim();
+        const period = [String(s.start_date || '').slice(0, 10), String(s.end_date || '').slice(0, 10)].filter(Boolean).join(' ~ ') || '일정 협의';
+        const timeText = s.start_time && s.end_time ? `${s.start_time} ~ ${s.end_time}` : '-';
+        return `<tr class="hover:bg-gray-50">`
+            + `<td class="px-6 py-4 whitespace-nowrap"><span class="schedule-badge bg-primary-100 text-primary-800">${escSch(s.category || '국비과정')}</span></td>`
+            + `<td class="px-6 py-4 text-sm text-gray-600">${escSch(s.target_audience || '-')}</td>`
+            + `<td class="px-6 py-4"><a href="/course-sessions/${s.id}" class="text-sm font-bold text-slate-900 hover:text-primary-700 hover:underline">${escSch(displayName)}</a></td>`
+            + `<td class="px-6 py-4 text-sm text-gray-600">${s.session_number ? `${escSch(s.session_number)}회차` : '-'}</td>`
+            + `<td class="px-6 py-4 text-sm text-gray-600 whitespace-nowrap">${escSch(period)}</td>`
+            + `<td class="px-6 py-4 text-sm text-gray-600 whitespace-nowrap">${escSch(timeText)}</td>`
+            + `<td class="px-6 py-4 text-sm text-gray-600">${escSch(s.days_of_week || '-')}</td>`
+            + `<td class="px-6 py-4 text-sm text-gray-600">${s.status === 'in_progress' ? '진행중' : '모집중'}</td>`
+            + `</tr>`;
+    }).join('');
+}
 
 export const scheduleHtml = `
 <!DOCTYPE html>
@@ -9,6 +53,7 @@ export const scheduleHtml = `
     <title>개강 일정표 - 와우쓰리디홍대센터</title>
     <link rel="stylesheet" href="/static/tailwind-app.css">
 <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
+    {{SCHEDULE_JSONLD}}
     <style>
       .calendar-day {
         min-height: 120px;
@@ -47,11 +92,12 @@ export const scheduleHtml = `
     <!-- 헤더 -->
     <section class="bg-gradient-to-r from-primary-600 to-primary-700 text-white py-12">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            ${publicBreadcrumbNavHtml('/schedule', { light: true })}
             <h1 class="text-4xl font-bold mb-4">
                 <i class="fas fa-calendar-alt mr-3"></i>전체 개강 일정표
             </h1>
-            <p class="text-xl text-white/90">
-                모든 과정의 일정을 한눈에 확인하세요
+            <p class="aeo-direct-answer text-xl text-white/90">
+                와우쓰리디 홍대·구미·전주센터의 3D프린팅 국비지원·기능사·소상공인 과정 개강 일정을 한눈에 확인하세요.
             </p>
         </div>
     </section>
@@ -122,8 +168,8 @@ export const scheduleHtml = `
                             <th class="px-6 py-3 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">모집인원</th>
                         </tr>
                     </thead>
-                    <tbody id="scheduleTableBody" class="bg-white divide-y divide-gray-200">
-                        <!-- JavaScript로 동적 생성 -->
+                    <tbody id="scheduleTableBody" data-ssr="{{SCHEDULE_SSR_FLAG}}" class="bg-white divide-y divide-gray-200">
+                        {{SCHEDULE_SSR_ROWS}}
                     </tbody>
                 </table>
             </div>
@@ -155,6 +201,7 @@ export const scheduleHtml = `
         </div>
     </div>
 
+    ${footerHtml()}
     <script>
       const API_BASE = '/api';
       let currentYear = new Date().getFullYear();
@@ -234,9 +281,14 @@ export const scheduleHtml = `
 
       // 테이블 렌더링
       function renderTable() {
+        const tbody = document.getElementById('scheduleTableBody');
         const filteredSchedules = currentFilter === 'all' 
           ? allSchedules 
           : allSchedules.filter(s => s.category === currentFilter);
+
+        if (!filteredSchedules.length && tbody && tbody.dataset.ssr === '1' && currentFilter === 'all') {
+          return;
+        }
 
         const html = filteredSchedules.map(s => \`
           <tr class="hover:bg-gray-50 cursor-pointer" onclick="goToCourseDetail('\${s.course_name}')">
@@ -259,7 +311,7 @@ export const scheduleHtml = `
           </tr>
         \`).join('');
 
-        document.getElementById('scheduleTableBody').innerHTML = html || \`
+        tbody.innerHTML = html || \`
           <tr>
             <td colspan="8" class="px-6 py-8 text-center text-gray-500">
               일정이 없습니다.
@@ -303,7 +355,7 @@ export const scheduleHtml = `
         console.log('Navigating to course:', courseName);
         if (!courseName) return;
         // 과정명으로 검색하여 이동
-        location.href = '/courses?search=' + encodeURIComponent(courseName);
+        location.href = '/course-sessions?q=' + encodeURIComponent(courseName);
       }
 
       // 스케줄 상세 보기 (사용 안함)
@@ -367,3 +419,24 @@ export const scheduleHtml = `
 </body>
 </html>
 `;
+
+/** 개강 일정표 SSR 렌더링 */
+export function renderScheduleHtml(ssrItems: ScheduleSsrItem[] = []): string {
+    const itemListLd = ssrItems.length
+        ? `<script type="application/ld+json">${JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'ItemList',
+            name: '와우쓰리디 3D프린팅 교육 개강 일정',
+            itemListElement: ssrItems.slice(0, 30).map((s, idx) => ({
+                '@type': 'ListItem',
+                position: idx + 1,
+                name: [s.course_name, s.session_number ? `${s.session_number}회차` : '', s.session_name || ''].filter(Boolean).join(' '),
+                url: `${SITE_ORIGIN}/course-sessions/${s.id}`,
+            })),
+        }).replace(/</g, '\\u003c')}</script>`
+        : '';
+    return scheduleHtml
+        .replace('{{SCHEDULE_JSONLD}}', itemListLd)
+        .replace('{{SCHEDULE_SSR_FLAG}}', ssrItems.length ? '1' : '0')
+        .replace('{{SCHEDULE_SSR_ROWS}}', renderScheduleSsrRows(ssrItems));
+}

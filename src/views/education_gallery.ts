@@ -1,5 +1,34 @@
 import { footerHtml } from './footer';
 import { navigationHtml } from './components/navigation';
+import { publicBreadcrumbNavHtml, SITE_ORIGIN } from '../utils/seo';
+import type { GallerySsrItem } from './prototype_gallery';
+
+function escEdu(v: unknown): string {
+    return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function renderEducationSsrCards(items: GallerySsrItem[]): string {
+    if (!items.length) {
+        return `<div class="col-span-full py-20 text-center"><i class="fas fa-spinner fa-spin text-4xl text-primary-400 mb-4"></i><p class="text-gray-500 font-bold">갤러리를 불러오는 중입니다...</p></div>`;
+    }
+    return items.map((item) => {
+        const title = escEdu(item.title || '3D프린팅 교육 현장');
+        const img = (item.imageUrl || '').trim();
+        const media = img
+            ? `<img src="${escEdu(img)}" alt="${title} 교육 현장 사진" loading="lazy" class="w-full h-full object-cover education-face-mask transition duration-500">`
+            : `<div class="w-full h-full flex flex-col items-center justify-center bg-slate-800 text-slate-300"><i class="fas fa-camera text-4xl mb-2"></i><span class="text-[10px] font-black tracking-widest uppercase opacity-70">PHOTO</span></div>`;
+        const meta = [item.authorName || '와우쓰리디', item.dateText || ''].filter(Boolean).join(' · ');
+        return `<article class="rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition bg-white border border-gray-100">`
+            + `<div class="aspect-square bg-gray-200 relative overflow-hidden shrink-0">${media}`
+            + `<span class="absolute top-2 left-2 px-2 py-1 rounded-lg text-xs font-bold text-white bg-primary-600">교육 사진</span></div>`
+            + `<div class="p-4"><h2 class="font-bold text-gray-800 truncate">${title}</h2>`
+            + `<p class="text-sm text-gray-500 mt-1">${escEdu(meta)}</p></div></article>`;
+    }).join('');
+}
 
 export const educationGalleryHtml = `
 <!DOCTYPE html>
@@ -10,6 +39,7 @@ export const educationGalleryHtml = `
     <title>교육사진 갤러리 - 와우쓰리디홍대센터</title>
     <link rel="stylesheet" href="/static/tailwind-app.css">
 <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" rel="stylesheet">
+    {{EDU_JSONLD}}
     <style>
       .education-face-mask {
         filter: blur(1.2px) saturate(0.92) contrast(0.96);
@@ -48,10 +78,11 @@ export const educationGalleryHtml = `
     <!-- 히어로 -->
     <div class="bg-gradient-to-br from-primary-800 to-primary-900 text-white py-20 relative overflow-hidden">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
+            ${publicBreadcrumbNavHtml('/education-photos', { light: true })}
             <span class="px-3 py-1 bg-white/20 text-white text-[10px] font-black rounded-full mb-4 inline-block uppercase tracking-widest">GALLERY</span>
             <h1 class="text-5xl font-black mb-6 tracking-tight">교육사진 갤러리</h1>
-            <p class="text-xl text-primary-100 max-w-2xl mx-auto font-medium leading-relaxed">
-                교육 현장 사진과 수업 모습을 소개합니다. 포트폴리오는 <a href="/portfolios" class="underline hover:text-white">포트폴리오 갤러리</a>에서 확인하세요.
+            <p class="aeo-direct-answer text-xl text-primary-100 max-w-2xl mx-auto font-medium leading-relaxed">
+                홍대·구미·전주 센터에서 진행된 3D프린팅·3D모델링 실무 교육 현장입니다.{{EDU_TOTAL_NOTE}} 포트폴리오는 <a href="/portfolios" class="underline hover:text-white">포트폴리오 갤러리</a>에서 확인하세요.
             </p>
         </div>
     </div>
@@ -60,7 +91,7 @@ export const educationGalleryHtml = `
     <div class="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 -mt-6 relative z-20">
         <div class="bg-white rounded-2xl shadow-xl p-4 flex flex-col sm:flex-row gap-4 items-center justify-between border border-gray-100">
             <div class="flex flex-wrap gap-4 items-center">
-                <p class="text-xs text-gray-500">관리자 &gt; 교육사진 갤러리에서 등록한 사진입니다.</p>
+                <p class="text-xs text-gray-500">홍대·구미·전주 센터에서 진행된 3D프린팅·3D모델링 실무 교육 현장입니다.</p>
                 <span class="hidden sm:inline-block w-px h-8 bg-gray-200"></span>
                 <span class="text-xs text-gray-400 font-medium mr-1">보기:</span>
                 <button type="button" id="viewBtnGrid" onclick="setViewMode('grid')" class="view-mode-btn px-3 py-2 rounded-lg text-sm font-bold bg-primary-100 text-primary-700 transition" data-view="grid" title="그리드"><i class="fas fa-th-large mr-1"></i>그리드</button>
@@ -71,11 +102,8 @@ export const educationGalleryHtml = `
 
     <!-- 갤러리 그리드 -->
     <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-12">
-        <div id="galleryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            <div class="col-span-full py-20 text-center">
-                <i class="fas fa-spinner fa-spin text-4xl text-primary-400 mb-4"></i>
-                <p class="text-gray-500 font-bold">갤러리를 불러오는 중입니다...</p>
-            </div>
+        <div id="galleryGrid" data-ssr="{{EDU_SSR_FLAG}}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {{EDU_SSR_CARDS}}
         </div>
         <div id="pagination" class="mt-8 flex justify-center"></div>
     </main>
@@ -192,7 +220,9 @@ export const educationGalleryHtml = `
                 renderGrid();
             } catch (e) {
                 console.error(e);
-                document.getElementById('galleryGrid').innerHTML = '<div class="col-span-full py-20 text-center text-red-500">갤러리를 불러오지 못했습니다.</div>';
+                var gEl = document.getElementById('galleryGrid');
+                if (gEl && gEl.dataset.ssr === '1') return;
+                gEl.innerHTML = '<div class="col-span-full py-20 text-center text-red-500">갤러리를 불러오지 못했습니다.</div>';
             }
         }
 
@@ -407,3 +437,25 @@ export const educationGalleryHtml = `
 </body>
 </html>
 `;
+
+/** 교육사진 갤러리 SSR 렌더링 */
+export function renderEducationGalleryHtml(ssrItems: GallerySsrItem[] = [], totalCount = 0): string {
+    const jsonLd = ssrItems.length
+        ? `<script type="application/ld+json">${JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'ImageGallery',
+            name: '와우쓰리디 3D프린팅 교육 현장 갤러리',
+            url: `${SITE_ORIGIN}/education-photos`,
+            associatedMedia: ssrItems.filter((i) => i.imageUrl).slice(0, 16).map((item) => ({
+                '@type': 'ImageObject',
+                name: item.title,
+                contentUrl: String(item.imageUrl || '').startsWith('http') ? item.imageUrl : `${SITE_ORIGIN}${String(item.imageUrl || '').startsWith('/') ? '' : '/'}${item.imageUrl}`,
+            })),
+        }).replace(/</g, '\\u003c')}</script>`
+        : '';
+    return educationGalleryHtml
+        .replace('{{EDU_JSONLD}}', jsonLd)
+        .replace('{{EDU_TOTAL_NOTE}}', totalCount > 0 ? ` (누적 ${totalCount.toLocaleString('ko-KR')}건)` : '')
+        .replace('{{EDU_SSR_FLAG}}', ssrItems.length ? '1' : '0')
+        .replace('{{EDU_SSR_CARDS}}', renderEducationSsrCards(ssrItems));
+}
