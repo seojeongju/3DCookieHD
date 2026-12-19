@@ -1089,6 +1089,7 @@ export const adminCoursesSessionsRegisterHtml = (editId?: string) => {
                         </div>
                     </div>
 
+                    <p id="sessionsDetailDuplicate" class="hidden mb-2 text-sm text-amber-700" role="status"></p>
                     <textarea id="sessionsFormCourseDetailDescription" class="w-full min-h-[280px] border border-slate-200 rounded-xl text-sm p-4 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500" placeholder="과정 설명을 입력하세요 (HTML 지원)"></textarea>
                 </section>
 
@@ -1214,13 +1215,14 @@ export const adminCoursesCopyHtml = () =>
                 <p id="copySelectedInfo" class="text-sm text-slate-500">왼쪽에서 복사할 회차를 선택하세요.</p>
                 <div>
                     <label class="block text-sm font-bold text-slate-700 mb-2">새 회차명</label>
-                    <input type="text" id="copyNewSessionName" placeholder="예: 2025년 1기" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition text-sm">
+                    <input type="text" id="copyNewSessionName" placeholder="비워 두면 원본 회차명 유지" class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition text-sm">
                 </div>
                 <div>
                     <label class="block text-sm font-bold text-slate-700 mb-2">복사할 항목</label>
                     <div class="space-y-2">
                         <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" id="copyOptSchedule" class="rounded text-purple-600" checked> 교육일정</label>
                         <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" id="copyOptPlan" class="rounded text-purple-600" checked> 강의계획</label>
+                        <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" id="copyOptDetail" class="rounded text-purple-600" checked> 공개 상세 커리큘럼</label>
                         <label class="flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" id="copyOptNcs" class="rounded text-purple-600" checked> NCS 능력단위</label>
                     </div>
                 </div>
@@ -1334,7 +1336,6 @@ export const adminCoursesCopyHtml = () =>
         executeBtn.addEventListener('click', async function() {
             if (!selectedSessionId) return alert('복사할 회차를 선택하세요.');
             var newName = document.getElementById('copyNewSessionName').value.trim();
-            if (!newName) return alert('새 회차명을 입력하세요.');
             
             var optSchedule = document.getElementById('copyOptSchedule').checked;
             var optPlan = document.getElementById('copyOptPlan').checked;
@@ -1358,6 +1359,7 @@ export const adminCoursesCopyHtml = () =>
                         copy_options: {
                             schedule: optSchedule,
                             plan: optPlan,
+                            detail_description: document.getElementById('copyOptDetail').checked,
                             ncs: optNcs
                         }
                     })

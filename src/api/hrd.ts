@@ -3844,10 +3844,18 @@ app.get('/grades/summary', authMiddleware, async (c) => {
             statusCondition = ' AND s.status = ?';
             params.push(statusFilter);
         }
+        const sessionId = c.req.query('session_id');
+        if (sessionId !== undefined) {
+            if (!/^[1-9]\d*$/.test(sessionId)) return errorResponse(c, '잘못된 회차 ID입니다.', 400);
+            statusCondition += ' AND s.id = ?';
+            params.push(sessionId);
+        }
         let sessions: any[] = [];
         try {
             const q = c.env.DB.prepare(`
-                SELECT s.id, s.session_number, s.session_name, s.status, s.instructor_name, a.name as course_name, s.lms_course_id
+                SELECT s.id, s.session_number, s.session_name, s.status, s.instructor_name, a.name as course_name, s.lms_course_id,
+                       EXISTS (SELECT 1 FROM course_sessions other
+                               WHERE other.lms_course_id = s.lms_course_id AND other.id <> s.id) AS shared_lms
                 FROM course_sessions s
                 JOIN approved_courses a ON s.approved_course_id = a.id
                 WHERE 1=1 ${statusCondition}
@@ -3870,20 +3878,7 @@ app.get('/grades/summary', authMiddleware, async (c) => {
                 const sessionNum = session.session_number != null ? String(session.session_number) : '';
                 const sessionNamePart = (session.session_name || '').trim();
                 const title = `${courseName} (${sessionNum ? sessionNum + '회차' : ''}${sessionNamePart ? ' - ' + sessionNamePart : ''})`.replace(/\s*\(\s*\)\s*$/, '').trim() || courseName;
-                let courseId: number | null = (session.lms_course_id != null && session.lms_course_id > 0) ? Number(session.lms_course_id) : null;
-                if (courseId == null && title) {
-                    try {
-                        const row: any = await c.env.DB.prepare('SELECT id FROM courses WHERE TRIM(title) = ? LIMIT 1').bind(title).first();
-                        if (row?.id) courseId = row.id;
-                    } catch (_) { }
-                }
-                if (courseId == null && title) {
-                    try {
-                        const likePattern = '%' + courseName + '%' + (sessionNum ? sessionNum + '회차' : '') + '%';
-                        const row: any = await c.env.DB.prepare('SELECT id FROM courses WHERE title LIKE ? ORDER BY LENGTH(title) ASC LIMIT 1').bind(likePattern).first();
-                        if (row?.id) courseId = row.id;
-                    } catch (_) { }
-                }
+                const courseId = session.lms_course_id != null ? Number(session.lms_course_id) : null;
 
                 let studentCount = 0, testedCount = 0, avgScore = 0, maxScore = 0;
                 try {
@@ -3894,7 +3889,7 @@ app.get('/grades/summary', authMiddleware, async (c) => {
                 } catch (_) { }
                 // NCS 본평가 결과 우선 집계 (p.course_id 는 lms_course_id 만 매칭하여 타 과정 PK 충돌 방지)
                 let hasNcsStats = false;
-                if (courseId != null && Number.isFinite(courseId) && courseId > 0) {
+                if (!session.shared_lms && courseId != null && Number.isFinite(courseId) && courseId > 0) {
                     try {
                         const ncsStats: any = await c.env.DB.prepare(`
                             SELECT AVG(r.score) as avg_score, MAX(r.score) as max_score, COUNT(DISTINCT r.student_id) as tested_count
@@ -3911,7 +3906,7 @@ app.get('/grades/summary', authMiddleware, async (c) => {
                         }
                     } catch (_) { }
                 }
-                if (!hasNcsStats && courseId) {
+                if (!session.shared_lms && !hasNcsStats && courseId) {
                     try {
                         const gradeStats: any = await c.env.DB.prepare(`
                             SELECT
@@ -3933,6 +3928,7 @@ app.get('/grades/summary', authMiddleware, async (c) => {
                     session_id: session.id,
                     id: session.id,
                     lms_course_id: courseId,
+                    grades_scope_available: courseId != null && !session.shared_lms,
                     title,
                     status: session.status,
                     status_label: statusLabels[session.status] || session.status || '-',
@@ -4163,16 +4159,18 @@ app.get('/courses/:courseId/ncs-summary', authMiddleware, async (c) => {
     try {
         const courseIdParam = c.req.param('courseId');
         // session_id 명시 시 해당 회차의 lms_course_id 로 직접 해석 (PK 충돌 방지)
-        const _sidRaw = c.req.query('session_id');
-        let courseId: number | null = null;
-        if (_sidRaw != null && String(_sidRaw).trim() !== '') {
-            const sid = parseInt(String(_sidRaw), 10);
-            if (Number.isFinite(sid) && sid >= 1) {
-                const sRow: any = await c.env.DB.prepare('SELECT lms_course_id FROM course_sessions WHERE id = ?').bind(sid).first();
-                if (sRow?.lms_course_id) courseId = Number(sRow.lms_course_id);
-            }
+        const sessionId = c.req.query('session_id');
+        let courseId: number | null;
+        if (sessionId !== undefined) {
+            if (!/^[1-9]\d*$/.test(sessionId)) return errorResponse(c, '잘못된 회차 ID입니다.', 400);
+            const session = await c.env.DB.prepare('SELECT lms_course_id FROM course_sessions WHERE id = ?')
+                .bind(sessionId).first<{ lms_course_id: number | null }>();
+            if (!session) return errorResponse(c, '회차를 찾을 수 없습니다.', 404);
+            courseId = session.lms_course_id;
+            if (courseId != null) await ensureTrainingLogSessionColumn(c.env.DB);
+        } else {
+            courseId = await resolveLmsCourseId(c.env.DB, courseIdParam);
         }
-        if (courseId == null) courseId = await resolveLmsCourseId(c.env.DB, courseIdParam);
 
         if (!courseId) {
             return c.json({ success: true, data: [] });
@@ -4186,11 +4184,14 @@ app.get('/courses/:courseId/ncs-summary', authMiddleware, async (c) => {
             FROM course_ncs_units cnu
             JOIN ncs_units u ON cnu.ncs_unit_id = u.id
             LEFT JOIN training_logs tl ON tl.course_id = cnu.course_id AND tl.ncs_unit_id = cnu.ncs_unit_id
+                ${sessionId ? `AND (tl.session_id = ? OR (tl.session_id IS NULL AND NOT EXISTS (
+                    SELECT 1 FROM course_sessions other WHERE other.lms_course_id = cnu.course_id AND other.id <> ?
+                )))` : ''}
             WHERE cnu.course_id = ?
             GROUP BY u.id, u.name, u.code, cnu.training_hours
             ORDER BY u.code ASC
         `;
-        const { results } = await c.env.DB.prepare(query).bind(courseId).all();
+        const { results } = await c.env.DB.prepare(query).bind(...(sessionId ? [sessionId, sessionId, courseId] : [courseId])).all();
 
         return c.json({ success: true, data: results });
     } catch (e: any) {

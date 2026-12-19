@@ -156,10 +156,12 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
     </div>
 
     <script>
-        const courseId = new URLSearchParams(window.location.search).get('session_id') || window.location.pathname.split('/')[3];
+        const courseId = window.location.pathname.split('/')[3];
+        const sessionId = new URLSearchParams(window.location.search).get('session_id');
         const token = localStorage.getItem('token');
         const headers = token ? { 'Authorization': 'Bearer ' + token } : {};
-        let resolvedSessionIdPromise = null;
+        const ncsSummaryUrl = '/api/hrd/courses/' + courseId + '/ncs-summary' +
+            (sessionId ? '?session_id=' + encodeURIComponent(sessionId) : '');
         /** 상대경로 training-logs는 /.../lms 에서 /.../training-logs 로 잘못 해석되므로 절대경로 사용 */
         function lmsTrainingLogsPageHref() {
             var prefix = window.location.pathname.startsWith('/admin') ? '/admin/courses/' : '/teacher/courses/';
@@ -170,25 +172,6 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
         const today = new Date();
         const todayStr = today.toISOString().split('T')[0];
         const todayLabel = today.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
-
-        // LMS URL의 courseId를 시간표용 sessionId로 해석한다.
-        async function resolveSessionIdForTimetable() {
-            if (resolvedSessionIdPromise) return resolvedSessionIdPromise;
-            resolvedSessionIdPromise = (async function() {
-                try {
-                    var res = await fetch('/api/course-sessions?lms_course_id=' + encodeURIComponent(String(courseId)) + '&limit=100&page=1', { headers });
-                    var result = await res.json();
-                    var sessions = Array.isArray(result && result.data) ? result.data : [];
-                    if (sessions.length > 0 && sessions[0] && sessions[0].id != null) {
-                        return String(sessions[0].id);
-                    }
-                } catch (e) {
-                    console.error('회차 조회 실패:', e);
-                }
-                return '';
-            })();
-            return resolvedSessionIdPromise;
-        }
 
         document.addEventListener('DOMContentLoaded', () => {
             const todayDateEl = document.getElementById('todayDateLabel');
@@ -264,12 +247,20 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
             const scoreEl = document.getElementById('averageScore');
             const testedEl = document.getElementById('testedCount');
             try {
-                var res = await fetch('/api/hrd/grades/summary', { headers });
+                if (!sessionId) {
+                    scoreEl.textContent = '-';
+                    testedEl.textContent = '';
+                    return;
+                }
+                var res = await fetch('/api/hrd/grades/summary?session_id=' + encodeURIComponent(sessionId), { headers });
                 var result = await res.json();
                 if (result.success && result.data) {
                     // 해당 과정 찾기
-                    var courseData = result.data.find(function(d) { return String(d.id) === String(courseId); });
-                    if (courseData && courseData.avg_score > 0) {
+                    var courseData = result.data.find(function(d) { return String(d.session_id) === sessionId; });
+                    if (!courseData || !courseData.grades_scope_available) {
+                        scoreEl.textContent = '-';
+                        testedEl.textContent = '회차별 성적 확인 불가';
+                    } else if (courseData.tested_count > 0) {
                         scoreEl.textContent = courseData.avg_score + '점';
                         testedEl.textContent = '(' + courseData.tested_count + '명 응시)';
                     } else {
@@ -290,7 +281,7 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
         // ===== 4. NCS 진도율 (요약 카드) =====
         async function loadNcsProgress() {
             try {
-                var res = await fetch('/api/hrd/courses/' + courseId + '/ncs-summary', { headers: { 'Authorization': 'Bearer ' + token } });
+                var res = await fetch(ncsSummaryUrl, { headers: { 'Authorization': 'Bearer ' + token } });
                 var result = await res.json();
                 if (result.success && result.data.length > 0) {
                     var totalTarget = result.data.reduce(function(sum, item) { return sum + item.target_hours; }, 0);
@@ -398,7 +389,6 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
         async function loadTodaySchedule() {
             var container = document.getElementById('todayScheduleContainer');
             try {
-                var sessionId = await resolveSessionIdForTimetable();
                 if (!sessionId) {
                     container.innerHTML = '<div class="text-center py-6 text-gray-400 text-sm fade-in"><i class="fas fa-calendar-times text-2xl mb-2 block"></i>연결된 개설 회차가 없어 시간표를 표시할 수 없습니다.</div>';
                     return;
@@ -485,7 +475,8 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
             }
 
             try {
-                var res = await fetch('/api/posts?course_id=' + courseId + '&limit=5&category=notice', { headers });
+                const scope = sessionId ? 'session_id=' + encodeURIComponent(sessionId) : 'course_id=' + encodeURIComponent(courseId);
+                var res = await fetch('/api/posts?' + scope + '&limit=5&category=notice', { headers });
                 var result = await res.json();
                 if (result.success && result.data && result.data.length > 0) {
                     var posts = result.data;
@@ -516,7 +507,7 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
             if (!title) return;
             var content = prompt('회차 공지 내용');
             if (!content) return;
-            var sid = new URLSearchParams(window.location.search).get('session_id') || await resolveSessionIdForTimetable();
+            var sid = sessionId;
             if (!sid) { alert('회차 정보를 찾을 수 없습니다.'); return; }
             try {
                 var res = await fetch('/api/student/classroom/' + sid + '/notices', {
@@ -539,7 +530,7 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
         // ===== 8. NCS 능력단위별 이수 현황 =====
         async function loadNcsSummary() {
             try {
-                var res = await fetch('/api/hrd/courses/' + courseId + '/ncs-summary', { headers: { 'Authorization': 'Bearer ' + token } });
+                var res = await fetch(ncsSummaryUrl, { headers: { 'Authorization': 'Bearer ' + token } });
                 var result = await res.json();
                 
                 if (result.success) {

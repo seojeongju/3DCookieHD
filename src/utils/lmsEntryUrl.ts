@@ -1,4 +1,4 @@
-import { getLatestCourseSessionRowForLmsCourseId, isRegisteredLmsCourseId } from '../lib/lmsCourseContext';
+import { isRegisteredLmsCourseId } from '../lib/lmsCourseContext';
 import { lmsCourseIdForSessionOrCreate } from './sessionCourseResolution';
 
 export type LmsEntryRole = 'admin' | 'teacher' | 'student';
@@ -61,6 +61,8 @@ export async function resolveLegacyHrdLmsRedirect(
   if (type.startsWith('hrd')) type = 'hrd';
 
   const hasSessionId = params.get('session_id');
+  const courseList = role === 'admin' ? '/admin/courses/sessions' : role === 'teacher' ? '/teacher/courses' : '/student';
+  if (hasSessionId !== null && !/^[1-9]\d*$/.test(hasSessionId)) return courseList;
   const subMatch = pathname.match(/\/lms(\/.*)?$/);
   const subPath = subMatch?.[1] || '';
 
@@ -78,11 +80,12 @@ export async function resolveLegacyHrdLmsRedirect(
       .prepare('SELECT id, lms_course_id FROM course_sessions WHERE id = ?')
       .bind(explicitSid)
       .first<{ id: number; lms_course_id: number | null }>();
-    if (!session) return null;
+    if (!session) return courseList;
 
     // 페이지 진입만으로 공유 LMS를 분리하지 않음 (분리는 관리자 '전체 정비'에서)
     const lmsId = await lmsCourseIdForSessionOrCreate(db, session.id);
-    if (lmsId && rawId !== lmsId) {
+    if (!lmsId) return courseList;
+    if (rawId !== lmsId || params.get('type') !== 'hrd') {
       params.set('type', 'hrd');
       params.set('session_id', String(session.id));
       return `/${role}/courses/${lmsId}/lms${subPath}?${params.toString()}`;
@@ -93,8 +96,17 @@ export async function resolveLegacyHrdLmsRedirect(
   const isLmsCourse = await isRegisteredLmsCourseId(db, rawId);
 
   if (isLmsCourse) {
-    const session = await getLatestCourseSessionRowForLmsCourseId(db, rawId);
-    if (!session) return null;
+    const { results } = await db.prepare('SELECT id FROM course_sessions WHERE lms_course_id = ? LIMIT 2')
+      .bind(rawId).all<{ id: number }>();
+    if (results.length > 1) return courseList;
+    const session = results[0];
+    // 예전 HRD 링크는 경로에 회차 번호를 넣기도 했다. 두 해석이 가능하면 회차를 다시 선택한다.
+    if (type === 'hrd' && session?.id !== rawId) {
+      const collision = await db.prepare('SELECT 1 AS present FROM course_sessions WHERE id = ?')
+        .bind(rawId).first();
+      if (collision) return courseList;
+    }
+    if (!session) return type === 'hrd' ? courseList : null;
     params.set('type', 'hrd');
     params.set('session_id', String(session.id));
     return `/${role}/courses/${rawId}/lms${subPath}?${params.toString()}`;
@@ -104,7 +116,7 @@ export async function resolveLegacyHrdLmsRedirect(
     .prepare('SELECT id, lms_course_id FROM course_sessions WHERE id = ?')
     .bind(rawId)
     .first<{ id: number; lms_course_id: number | null }>();
-  if (!session) return null;
+  if (!session) return type === 'hrd' ? courseList : null;
 
   const lmsId = await lmsCourseIdForSessionOrCreate(db, session.id);
   if (!lmsId) return null;

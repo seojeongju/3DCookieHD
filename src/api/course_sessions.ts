@@ -457,67 +457,14 @@ type TimetableSessionHeader = {
   instructor_name: string | null;
 };
 
-/**
- * URL의 :id 가 course_sessions.id, approved_course_id, 또는 courses.id(lms_course_id) 인 경우 모두 실제 회차로 해석
- *
- * preferLmsCourse: LMS 개설 과정 ID로 호출할 때 — 세션 PK·승인과정 ID와 숫자만 같아도 먼저 매칭되는 것을 막기 위해
- * lms_course_id 매칭을 최우선한다. (기본값은 시간표 UI 등에서 회차 PK로 조회하는 흐름을 유지)
- */
 async function resolveCourseSessionForTimetableApi(
   DB: D1Database,
-  rawId: number,
+  id: number,
   opts?: { preferLmsCourse?: boolean }
 ): Promise<TimetableSessionHeader | null> {
-  const preferLms = opts?.preferLmsCourse === true;
-
-  const fetchByLms = () => getCourseSessionTimetableHeaderByLmsCourseId(DB, rawId);
-
-  const fetchByPk = () =>
-    DB.prepare(
-      'SELECT id, approved_course_id, instructor_name FROM course_sessions WHERE id = ?'
-    )
-      .bind(rawId)
-      .first<TimetableSessionHeader>();
-
-  const fetchByApproved = () =>
-    DB.prepare(
-      `SELECT id, approved_course_id, instructor_name FROM course_sessions
-       WHERE approved_course_id = ? ORDER BY COALESCE(session_number, 999999) ASC, id ASC LIMIT 1`
-    )
-      .bind(rawId)
-      .first<TimetableSessionHeader>();
-
-  if (preferLms) {
-    const byLms = await fetchByLms();
-    if (byLms) {
-      console.log(`[CourseSessionResolve] id ${rawId} → session ${byLms.id} (lms_course_id, prefer)`);
-      return byLms;
-    }
-    const byPk = await fetchByPk();
-    if (byPk) return byPk;
-    const byApproved = await fetchByApproved();
-    if (byApproved) {
-      console.log(`[CourseSessionResolve] id ${rawId} → session ${byApproved.id} (approved_course_id, prefer)`);
-      return byApproved;
-    }
-    return null;
-  }
-
-  const byPk = await fetchByPk();
-  if (byPk) return byPk;
-
-  const byApproved = await fetchByApproved();
-  if (byApproved) {
-    console.log(`[CourseSessionResolve] id ${rawId} → session ${byApproved.id} (approved_course_id)`);
-    return byApproved;
-  }
-
-  const byLms = await fetchByLms();
-  if (byLms) {
-    console.log(`[CourseSessionResolve] id ${rawId} → session ${byLms.id} (lms_course_id)`);
-    return byLms;
-  }
-  return null;
+  if (opts?.preferLmsCourse) return getCourseSessionTimetableHeaderByLmsCourseId(DB, id);
+  return DB.prepare('SELECT id, approved_course_id, instructor_name FROM course_sessions WHERE id = ?')
+    .bind(id).first<TimetableSessionHeader>();
 }
 
 /**
@@ -531,10 +478,8 @@ app.get('/:id/timetable/config', authMiddleware, requireRole('admin', 'teacher',
 
     const { DB } = c.env;
     const resolved = await resolveCourseSessionForTimetableApi(DB, id);
-    const sessionId = resolved ? resolved.id : id;
-    if (!resolved) {
-      console.warn(`[TimetableConfig] No session found for ID ${id}`);
-    }
+    if (!resolved) return c.json({ success: false, error: '회차 정보 없음' }, 404);
+    const sessionId = resolved.id;
 
     const configs = await DB.prepare(
       'SELECT * FROM session_period_configs WHERE session_id = ? ORDER BY period_number ASC'
@@ -605,7 +550,7 @@ app.get('/:id/timetable/resources', authMiddleware, requireRole('admin', 'teache
 
     // 2. NCS Registration ID
     // Check if registration exists for this approved course
-    const registration = await DB.prepare('SELECT id FROM ncs_approved_registrations WHERE approved_course_id = ?').bind(session.approved_course_id).first<{ id: number }>();
+    const registration = await DB.prepare('SELECT id FROM ncs_approved_registrations WHERE approved_course_id = ? ORDER BY id DESC LIMIT 1').bind(session.approved_course_id).first<{ id: number }>();
 
     let subjects: any[] = [];
     if (registration) {
@@ -666,10 +611,10 @@ app.get('/:id/timetable/resources', authMiddleware, requireRole('admin', 'teache
              c.units_json
            FROM ncs_approved_curriculum c
            LEFT JOIN ncs_approved_registrations r ON r.id = c.registration_id
-           WHERE c.id IN (${placeholders})
+           WHERE r.approved_course_id = ? AND c.id IN (${placeholders})
            ORDER BY c.id`
       )
-        .bind(...missingIds)
+        .bind(session.approved_course_id, ...missingIds)
         .all();
       subjects = [...subjects, ...((extra.results || []) as any[])];
     }
@@ -855,9 +800,9 @@ app.get('/:id/timetable', authMiddleware, requireRole('admin', 'teacher', 'instr
     const { DB } = c.env;
     let query = 'SELECT * FROM session_timetable WHERE session_id = ?';
     const resolved = await resolveCourseSessionForTimetableApi(DB, id);
-    const session_id = resolved ? resolved.id : id;
+    if (!resolved) return c.json({ success: false, error: '회차 정보 없음' }, 404);
 
-    const params: any[] = [session_id];
+    const params: any[] = [resolved.id];
 
     if (startDate) {
       query += ' AND training_date >= ?';
@@ -888,6 +833,22 @@ app.post('/:id/timetable', authMiddleware, requireAdmin, async (c) => {
     const body = await c.req.json<{ schedules: any[] }>();
     const schedules = body.schedules || [];
     const { DB } = c.env;
+
+    const subjectIds = [...new Set(schedules.filter(s => !s.is_excluded && s.subject_id).map(s => Number(s.subject_id)))];
+    // 수정할 행을 지우기 전에 모든 교과목의 승인과정 소속을 검증한다.
+    for (let start = 0; start < subjectIds.length; start += 80) {
+      const ids = subjectIds.slice(start, start + 80);
+      if (!ids.every(subjectId => Number.isSafeInteger(subjectId) && subjectId > 0)) {
+        return c.json({ success: false, error: '잘못된 교과목 ID입니다.' }, 400);
+      }
+      const matches = await DB.prepare(`
+        SELECT COUNT(*) AS n FROM ncs_approved_curriculum c
+        JOIN ncs_approved_registrations r ON r.id = c.registration_id
+        JOIN course_sessions s ON s.approved_course_id = r.approved_course_id
+        WHERE s.id = ? AND c.id IN (${ids.map(() => '?').join(',')})
+      `).bind(id, ...ids).first<{ n: number }>();
+      if (matches?.n !== ids.length) return c.json({ success: false, error: '이 회차의 승인과정에 속하지 않는 교과목입니다.' }, 400);
+    }
 
     // Strategy: Upsert logic: Delete (date, period) then Insert.
 
@@ -1001,8 +962,9 @@ app.post('/', authMiddleware, requireAdmin, async (c) => {
       .first();
     if (existing) return c.json({ success: false, error: '이미 같은 회차가 등록되어 있습니다' }, 400);
 
+    let insertResult: D1Result;
     try {
-      await DB.prepare(
+      insertResult = await DB.prepare(
         `INSERT INTO course_sessions (
           approved_course_id, session_number, status, instructor_name, target_audience, days_of_week, location,
           training_start_date, training_end_date, training_time_start, training_time_end, lunch_time_start, lunch_time_end,
@@ -1020,7 +982,7 @@ app.post('/', authMiddleware, requireAdmin, async (c) => {
       }
       if (/homepage_exposed|training_time_start|training_time_end|lunch_time_start|lunch_time_end|recruitment_status|representative_image_exposure|recruitment_grace_period|syllabus_exposure|main_slide_image_url|course_list_image_url|course_detail_description|no such column/i.test(msg)) {
         try {
-          await DB.prepare(
+          insertResult = await DB.prepare(
             `INSERT INTO course_sessions (
               approved_course_id, session_number, status, instructor_name, target_audience, days_of_week, location,
               training_start_date, training_end_date, url_ncs, url_plan, url_detail_plan, registered_at,
@@ -1034,7 +996,7 @@ app.post('/', authMiddleware, requireAdmin, async (c) => {
           const msgF = String(errFallback && typeof errFallback === 'object' && 'message' in errFallback ? (errFallback as Error).message : errFallback);
           if (/recruitment_status|representative_image_exposure|recruitment_grace_period|syllabus_exposure|main_slide_image_url|course_list_image_url|course_detail_description|no such column/i.test(msgF)) {
             try {
-              await DB.prepare(
+              insertResult = await DB.prepare(
                 `INSERT INTO course_sessions (
                   approved_course_id, session_number, status, instructor_name, target_audience, days_of_week, location,
                   training_start_date, training_end_date, url_ncs, url_plan, url_detail_plan, registered_at, session_name
@@ -1045,7 +1007,7 @@ app.post('/', authMiddleware, requireAdmin, async (c) => {
             } catch (err2: unknown) {
               const msg2 = String(err2 && typeof err2 === 'object' && 'message' in err2 ? (err2 as Error).message : err2);
               if (/session_name|instructor_name|target_audience|days_of_week|location|no such column/i.test(msg2)) {
-                await DB.prepare(
+                insertResult = await DB.prepare(
                   `INSERT INTO course_sessions (
                     approved_course_id, session_number, status, training_start_date, training_end_date,
                     url_ncs, url_plan, url_detail_plan, registered_at
@@ -1067,8 +1029,8 @@ app.post('/', authMiddleware, requireAdmin, async (c) => {
        FROM course_sessions s
        INNER JOIN approved_courses a ON a.id = s.approved_course_id
        LEFT JOIN course_categories c ON c.id = a.category_id
-       ORDER BY s.id DESC LIMIT 1`
-    ).first();
+       WHERE s.id = ?`
+    ).bind(insertResult.meta.last_row_id).first();
 
     // 신규 회차 개설 즉시 1:1 전용 LMS 과정(courses) 발급 및 lms_course_id 확정 연결
     if (row && row.id) {
@@ -1115,14 +1077,12 @@ app.get('/:id', authMiddleware, requireAdmin, async (c) => {
     let row: Record<string, unknown> | null = null;
     try {
       row = await DB.prepare(
-        `SELECT s.id, s.approved_course_id, s.session_number, s.session_name, s.status,
-                s.training_start_date, s.training_end_date,
-                s.training_time_start, s.training_time_end, s.lunch_time_start, s.lunch_time_end,
-                s.url_ncs, s.url_plan, s.url_detail_plan,
-                s.registered_at, s.created_at, s.target_audience, s.days_of_week, s.location,
-                s.recruitment_status, s.representative_image_exposure, s.recruitment_grace_period,
-                s.syllabus_exposure, s.main_slide_image_url, s.course_list_image_url, s.course_detail_description,
-                s.homepage_exposed, s.access_code, s.instructor_name, s.excluded_dates,
+        `SELECT s.*,
+                (SELECT GROUP_CONCAT(DISTINCT a2.name)
+                 FROM course_sessions s2 JOIN approved_courses a2 ON a2.id = s2.approved_course_id
+                 WHERE s2.approved_course_id <> s.approved_course_id
+                   AND TRIM(s.course_detail_description) <> ''
+                   AND TRIM(s2.course_detail_description) = TRIM(s.course_detail_description)) AS other_detail_courses,
                 a.name as course_name, a.total_hours, a.instructor_name as approved_instructor_name, c.name as category_name
          FROM course_sessions s
          INNER JOIN approved_courses a ON a.id = s.approved_course_id
@@ -1263,14 +1223,14 @@ app.put('/:id', authMiddleware, requireAdmin, async (c) => {
           status = COALESCE(?, status), instructor_name = ?, target_audience = ?, days_of_week = ?, location = ?,
           training_start_date = ?, training_end_date = ?,
           training_time_start = ?, training_time_end = ?, lunch_time_start = ?, lunch_time_end = ?,
-          url_ncs = ?, url_plan = ?, url_detail_plan = ?, registered_at = ?,
+          url_ncs = CASE WHEN ? THEN ? ELSE url_ncs END, url_plan = CASE WHEN ? THEN ? ELSE url_plan END, url_detail_plan = CASE WHEN ? THEN ? ELSE url_detail_plan END, registered_at = ?,
           recruitment_status = COALESCE(?, recruitment_status), representative_image_exposure = COALESCE(?, representative_image_exposure),
           recruitment_grace_period = COALESCE(?, recruitment_grace_period), syllabus_exposure = COALESCE(?, syllabus_exposure),
           main_slide_image_url = ?, course_list_image_url = ?, course_detail_description = ?,
           homepage_exposed = COALESCE(?, homepage_exposed), session_name = ?, access_code = ?, excluded_dates = ?
          WHERE id = ?`
       )
-        .bind(nextSessionNumber ?? null, status ?? null, instructorName, targetAudience, daysOfWeek, location, trainingStart, trainingEnd, trainingTimeStart, trainingTimeEnd, lunchTimeStart, lunchTimeEnd, urlNcs, urlPlan, urlDetailPlan, registeredAt, recruitmentStatus, representativeImageExposure, recruitmentGracePeriod, syllabusExposure, mainSlideImageUrl, courseListImageUrl, courseDetailDescription, homepageExposed ?? null, sessionName, accessCode, body.excluded_dates || null, id)
+        .bind(nextSessionNumber ?? null, status ?? null, instructorName, targetAudience, daysOfWeek, location, trainingStart, trainingEnd, trainingTimeStart, trainingTimeEnd, lunchTimeStart, lunchTimeEnd, body.url_ncs !== undefined ? 1 : 0, urlNcs, body.url_plan !== undefined ? 1 : 0, urlPlan, body.url_detail_plan !== undefined ? 1 : 0, urlDetailPlan, registeredAt, recruitmentStatus, representativeImageExposure, recruitmentGracePeriod, syllabusExposure, mainSlideImageUrl, courseListImageUrl, courseDetailDescription, homepageExposed ?? null, sessionName, accessCode, body.excluded_dates || null, id)
         .run();
     } catch (err: unknown) {
       const msg = String(err && typeof err === 'object' && 'message' in err ? (err as Error).message : err);
@@ -1284,13 +1244,13 @@ app.put('/:id', authMiddleware, requireAdmin, async (c) => {
               session_number = COALESCE(?, session_number),
               status = COALESCE(?, status), instructor_name = ?, target_audience = ?, days_of_week = ?, location = ?,
               training_start_date = ?, training_end_date = ?,
-              url_ncs = ?, url_plan = ?, url_detail_plan = ?, registered_at = ?,
+              url_ncs = CASE WHEN ? THEN ? ELSE url_ncs END, url_plan = CASE WHEN ? THEN ? ELSE url_plan END, url_detail_plan = CASE WHEN ? THEN ? ELSE url_detail_plan END, registered_at = ?,
               recruitment_status = COALESCE(?, recruitment_status), representative_image_exposure = COALESCE(?, representative_image_exposure),
               recruitment_grace_period = COALESCE(?, recruitment_grace_period), syllabus_exposure = COALESCE(?, syllabus_exposure),
               main_slide_image_url = ?, course_list_image_url = ?, course_detail_description = ?
              WHERE id = ?`
           )
-            .bind(nextSessionNumber ?? null, status ?? null, instructorName, targetAudience, daysOfWeek, location, trainingStart, trainingEnd, urlNcs, urlPlan, urlDetailPlan, registeredAt, recruitmentStatus, representativeImageExposure, recruitmentGracePeriod, syllabusExposure, mainSlideImageUrl, courseListImageUrl, courseDetailDescription, id)
+            .bind(nextSessionNumber ?? null, status ?? null, instructorName, targetAudience, daysOfWeek, location, trainingStart, trainingEnd, body.url_ncs !== undefined ? 1 : 0, urlNcs, body.url_plan !== undefined ? 1 : 0, urlPlan, body.url_detail_plan !== undefined ? 1 : 0, urlDetailPlan, registeredAt, recruitmentStatus, representativeImageExposure, recruitmentGracePeriod, syllabusExposure, mainSlideImageUrl, courseListImageUrl, courseDetailDescription, id)
             .run();
         } catch (err2: unknown) {
           const msg2 = String(err2 && typeof err2 === 'object' && 'message' in err2 ? (err2 as Error).message : err2);
@@ -1299,10 +1259,10 @@ app.put('/:id', authMiddleware, requireAdmin, async (c) => {
               `UPDATE course_sessions SET
                 session_number = COALESCE(?, session_number),
                 status = COALESCE(?, status), training_start_date = ?, training_end_date = ?,
-                url_ncs = ?, url_plan = ?, url_detail_plan = ?, registered_at = ?
+                url_ncs = CASE WHEN ? THEN ? ELSE url_ncs END, url_plan = CASE WHEN ? THEN ? ELSE url_plan END, url_detail_plan = CASE WHEN ? THEN ? ELSE url_detail_plan END, registered_at = ?
                WHERE id = ?`
             )
-              .bind(nextSessionNumber ?? null, status ?? null, trainingStart, trainingEnd, urlNcs, urlPlan, urlDetailPlan, registeredAt, id)
+              .bind(nextSessionNumber ?? null, status ?? null, trainingStart, trainingEnd, body.url_ncs !== undefined ? 1 : 0, urlNcs, body.url_plan !== undefined ? 1 : 0, urlPlan, body.url_detail_plan !== undefined ? 1 : 0, urlDetailPlan, registeredAt, id)
               .run();
           } else throw err2;
         }
@@ -1426,22 +1386,23 @@ app.post('/:id/copy', authMiddleware, requireAdmin, async (c) => {
     if (isNaN(id)) return c.json({ success: false, error: '잘못된 ID' }, 400);
 
     const body = await c.req.json<{
-      new_session_name: string;
-      copy_options: {
+      new_session_name?: string;
+      copy_options?: {
         schedule: boolean;
         plan: boolean;
+        detail_description?: boolean;
         ncs: boolean;
       };
     }>();
 
-    const { new_session_name, copy_options } = body;
-    if (!new_session_name) return c.json({ success: false, error: '새 회차명을 입력하세요' }, 400);
+    const copy_options = body.copy_options ?? { schedule: true, plan: true, ncs: true };
 
     const { DB } = c.env;
 
     // 1. 원본 회차 조회
     const source = await DB.prepare('SELECT * FROM course_sessions WHERE id = ?').bind(id).first<any>();
     if (!source) return c.json({ success: false, error: '복사할 회차를 찾을 수 없습니다' }, 404);
+    const new_session_name = body.new_session_name?.trim() || source.session_name || null;
 
     // 2. 새 회차 번호 계산 (같은 승인과정 내 최대 회차 + 1)
     const maxRow = await DB.prepare('SELECT MAX(session_number) as max_num FROM course_sessions WHERE approved_course_id = ?')
@@ -1469,7 +1430,8 @@ app.post('/:id/copy', authMiddleware, requireAdmin, async (c) => {
     const urlNcs = copy_options.ncs ? source.url_ncs : null;
     const urlPlan = copy_options.plan ? source.url_plan : null;
     const urlDetailPlan = copy_options.plan ? source.url_detail_plan : null;
-    const courseDetailDescription = copy_options.plan ? source.course_detail_description : null;
+    const copyDescription = copy_options.detail_description ?? copy_options.plan;
+    const courseDetailDescription = copyDescription ? source.course_detail_description : null;
 
     // 기타 설정 복사
     const recruitmentStatus = source.recruitment_status || 'normal';

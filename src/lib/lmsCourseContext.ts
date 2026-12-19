@@ -128,3 +128,16 @@ export function sqlNcsPlanDocBelongsToLmsCourse(nAlias: string): string {
       )
     )`;
 }
+
+/** 회차 전용 게시글과, 단일 회차에만 연결된 LMS의 레거시 게시글. 바인딩은 회차 ID 두 개. */
+export const sessionPostFilter = `(
+  p.session_id = ? OR (
+    p.session_id IS NULL AND p.course_id = (
+      SELECT s.lms_course_id FROM course_sessions s
+      WHERE s.id = ? AND NOT EXISTS (
+        SELECT 1 FROM course_sessions other
+        WHERE other.lms_course_id = s.lms_course_id AND other.id <> s.id
+      )
+    )
+  )
+)`;

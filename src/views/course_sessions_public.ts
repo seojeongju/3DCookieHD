@@ -583,7 +583,9 @@ export function courseSessionDetailHtml(
         },
         {
             q: '수강 신청은 어떻게 진행하나요?',
-            a: '고용24에서 국민내일배움카드 발급 및 과정 신청 후, 와우쓰리디 온라인 상담(/online-consulting) 또는 전화(02-3144-3137)로 등록 절차를 마무리하시면 됩니다.',
+            a: source === 'general'
+                ? '온라인 상담 또는 전화(02-3144-3137)로 모집 일정과 수강료를 확인한 후 등록할 수 있습니다.'
+                : '고용24에서 국민내일배움카드 발급 및 과정 신청 후, 와우쓰리디 온라인 상담(/online-consulting) 또는 전화(02-3144-3137)로 등록 절차를 마무리하시면 됩니다.',
         },
     ];
     const faqJsonLd = {
@@ -737,8 +739,8 @@ export function courseSessionDetailHtml(
 
     <!-- SSR 고정 AEO 영역 (#detailContent 바깥에 배치하여 JS 덮어쓰기로 소실되지 않도록 보장) -->
     <div class="max-w-6xl mx-auto px-4 pb-16 space-y-8">
-        <section class="rounded-[2.5rem] border border-slate-200/60 bg-white p-6 sm:p-8 shadow-sm" aria-label="수강료·국비지원 및 신청 절차">
-            <h2 class="text-lg font-black tracking-tight text-slate-900 mb-4">수강료·국비지원 및 신청 3단계</h2>
+        <section class="rounded-[2.5rem] border border-slate-200/60 bg-white p-6 sm:p-8 shadow-sm" aria-label="수강료 및 신청 절차">
+            <h2 class="text-lg font-black tracking-tight text-slate-900 mb-4">수강료 및 신청 3단계</h2>
             <div class="grid md:grid-cols-2 gap-6 text-sm text-slate-700 leading-7">
                 <div class="rounded-2xl bg-slate-50 p-5 border border-slate-100">
                     <h3 class="font-black text-slate-900 mb-2">수강료 및 자기부담금 안내</h3>
@@ -750,8 +752,11 @@ export function courseSessionDetailHtml(
                 <div class="rounded-2xl bg-indigo-50/60 p-5 border border-indigo-100">
                     <h3 class="font-black text-slate-900 mb-2">수강 신청 3단계</h3>
                     <ol class="list-decimal list-inside space-y-1">
+                        ${source === 'general' ? `
+                        <li><strong>상담 신청</strong> 온라인 상담 또는 센터 전화로 문의</li>
+                        <li><strong>과정 확인</strong> 수강 일정과 수강료 확인</li>` : `
                         <li><strong>카드 발급</strong>: 고용24에서 국민내일배움카드 신청·발급</li>
-                        <li><strong>고용24 수강신청</strong>: 과정 검색 후 신청 및 센터 전화·온라인 상담</li>
+                        <li><strong>고용24 수강신청</strong>: 과정 검색 후 신청 및 센터 전화·온라인 상담</li>`}
                         <li><strong>개강 등록</strong>: 수강 확정 안내 및 오리엔테이션 참석</li>
                     </ol>
                 </div>

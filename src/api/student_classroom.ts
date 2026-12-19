@@ -1,3 +1,4 @@
+import { sessionPostFilter } from '../lib/lmsCourseContext';
 import { Hono } from 'hono';
 import type { Bindings, JWTPayload } from '../types';
 import { authMiddleware } from '../middleware/auth';
@@ -61,12 +62,6 @@ function attendanceLabel(status: string | null | undefined): string {
     return map[status] || status;
 }
 
-/** 회차 지정 없는 게시글은 LMS 과정 id로만 매칭 (approved_courses.id와 번호가 겹쳐 다른 과정 글이 섞이는 것 방지) */
-function sessionlessPostClause(enrolled: EnrollmentRow): { courseClause: string; ids: number[] } {
-    if (!enrolled.lms_course_id) return { courseClause: '', ids: [] };
-    return { courseClause: 'OR (p.session_id IS NULL AND p.course_id = ?)', ids: [enrolled.lms_course_id] };
-}
-
 function isAttendedStatus(status: string | null | undefined): boolean {
     return ['present', 'attended', 'late', 'early', 'early_leave', 'public', 'excused'].includes(String(status || ''));
 }
@@ -91,7 +86,6 @@ app.get('/:sessionId/notices', async (c) => {
     const sessionId = parseInt(c.req.param('sessionId'), 10);
     const enrolled = await requireEnrollment(c, sessionId);
     if (!enrolled) return c.json({ success: false, error: '이 강의실에 등록되어 있지 않습니다' }, 403);
-    const { courseClause, ids } = sessionlessPostClause(enrolled);
     const { results } = await c.env.DB.prepare(
         `SELECT p.id, p.title, p.content, p.created_at, p.pinned, p.category, u.name as author_name,
                 p.session_id
@@ -99,10 +93,10 @@ app.get('/:sessionId/notices', async (c) => {
          LEFT JOIN users u ON u.id = p.author_id
          WHERE IFNULL(p.status, 'published') = 'published'
            AND p.category IN ('notice', '공지', '공지사항')
-           AND (p.session_id = ? ${courseClause})
+           AND ${sessionPostFilter}
          ORDER BY IFNULL(p.pinned, 0) DESC, p.created_at DESC
          LIMIT 50`
-    ).bind(sessionId, ...ids).all();
+    ).bind(sessionId, sessionId).all();
     const list = (results || []).map((row: Record<string, unknown>) => {
         const raw = String(row.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
         return { ...row, excerpt: raw.slice(0, 140) };
@@ -141,7 +135,6 @@ app.get('/:sessionId/qna', async (c) => {
     const sessionId = parseInt(c.req.param('sessionId'), 10);
     const enrolled = await requireEnrollment(c, sessionId);
     if (!enrolled) return c.json({ success: false, error: '이 강의실에 등록되어 있지 않습니다' }, 403);
-    const { courseClause, ids } = sessionlessPostClause(enrolled);
     const { results } = await c.env.DB.prepare(
         `SELECT p.id, p.title, p.content, p.created_at, p.sub_category, u.name as author_name,
                 p.session_id, p.author_id,
@@ -150,10 +143,10 @@ app.get('/:sessionId/qna', async (c) => {
          LEFT JOIN users u ON u.id = p.author_id
          WHERE IFNULL(p.status, 'published') = 'published'
            AND p.category = 'qna'
-           AND (p.session_id = ? ${courseClause})
+           AND ${sessionPostFilter}
          ORDER BY p.created_at DESC
          LIMIT 50`
-    ).bind(sessionId, ...ids).all();
+    ).bind(sessionId, sessionId).all();
     const list = (results || []).map((row: Record<string, unknown>) => {
         const raw = String(row.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
         return { ...row, excerpt: raw.slice(0, 140) };

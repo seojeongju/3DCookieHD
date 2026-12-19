@@ -1,3 +1,4 @@
+import { sessionPostFilter } from '../lib/lmsCourseContext';
 import { Hono } from 'hono';
 import type { Bindings, JWTPayload, Post } from '../types';
 import { authMiddleware, requireRole, requireAdmin } from '../middleware/auth';
@@ -240,7 +241,12 @@ app.get('/', async (c) => {
       params.push(subCategory);
     }
     const courseId = c.req.query('course_id');
-    if (courseId) {
+    const sessionId = c.req.query('session_id');
+    if (sessionId !== undefined) {
+      if (!/^[1-9]\d*$/.test(sessionId)) return c.json({ success: false, error: '잘못된 회차 ID' }, 400);
+      whereClauses.push(' AND ' + sessionPostFilter);
+      params.push(sessionId, sessionId);
+    } else if (courseId) {
       whereClauses.push(' AND p.course_id = ?');
       params.push(courseId);
     }

@@ -51,7 +51,9 @@
             .catch(function (e) { console.error(e); });
     }
 
+    var detailRequest = 0;
     function loadApprovedCourseDetail(courseId) {
+        var request = ++detailRequest;
         var box = document.getElementById('sessionsCourseDetailBox');
         var nameEl = document.getElementById('sessionsPageCourseName');
         if (!courseId) {
@@ -66,6 +68,7 @@
             .then(function (r) { return r.json(); })
             .then(function (json) {
                 if (!json.success || !json.data) return;
+                if (request !== detailRequest) return;
                 var c = json.data;
                 function toTimeOnly(s) {
                     if (!s) return '';
@@ -98,13 +101,13 @@
                 if (ncsLinkWrap) ncsLinkWrap.classList.remove('hidden');
                 if (nameEl) nameEl.innerHTML = '과정명 : <span class="font-medium text-slate-800">' + (c.name || '').replace(/</g, '&lt;') + '</span>';
                 if (box) box.classList.remove('hidden');
-                setTabPlanUrls(c.url_plan || null, c.url_detail_plan || null, editId);
+                if (!editId) setTabPlanUrls(c.url_plan || null, c.url_detail_plan || null, null);
                 updateSessionNamePreview();
                 if (!editId && c.instructor_name) {
                     setSelectedInstructors(c.instructor_name);
                 }
             })
-            .catch(function () { if (box) box.classList.add('hidden'); });
+            .catch(function () { if (request === detailRequest && box) box.classList.add('hidden'); });
     }
 
     function updateSessionNamePreview() {
@@ -361,6 +364,11 @@
                 }
 
                 setSessionCourseDetailContent(d.course_detail_description || '');
+                var duplicate = document.getElementById('sessionsDetailDuplicate');
+                if (duplicate && d.other_detail_courses) {
+                    duplicate.textContent = '같은 상세 커리큘럼을 사용하는 다른 승인과정: ' + d.other_detail_courses + '. 이 회차의 원본 자료와 대조하세요.';
+                    duplicate.classList.remove('hidden');
+                }
                 if (formIdEl) formIdEl.value = id;
                 if (id && approvedSel) approvedSel.disabled = true;
                 // 회차는 개설·수정 모두 직접 설정 가능 (중복만 서버에서 검사)
