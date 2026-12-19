@@ -84,10 +84,11 @@ app.get('/', async (c) => {
         LIMIT 12
       `).all(),
       DB.prepare(`
-        SELECT id, title, content, author_name, rating, created_at
-        FROM posts
-        WHERE category = 'review' AND status = 'published' AND author_id IS NOT NULL
-        ORDER BY created_at DESC
+        SELECT p.id, p.title, p.content, COALESCE(u.name, p.author_name) AS author_name, p.rating, p.created_at
+        FROM posts p
+        LEFT JOIN users u ON p.author_id = u.id
+        WHERE p.category = 'review' AND p.status = 'published' AND p.author_id IS NOT NULL
+        ORDER BY p.created_at DESC
         LIMIT 12
       `).all(),
       DB.prepare(`

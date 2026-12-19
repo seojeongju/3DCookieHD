@@ -1620,7 +1620,7 @@ async function updateCourseRating(DB: D1Database, course_id: number) {
       COUNT(*) as review_count,
       AVG(rating) as avg_rating
     FROM posts
-    WHERE course_id = ? AND category = 'review' AND status = 'published'
+    WHERE course_id = ? AND category = 'review' AND status = 'published' AND author_id IS NOT NULL
   `).bind(course_id).first<{ review_count: number; avg_rating: number }>();
 
   await DB.prepare(`

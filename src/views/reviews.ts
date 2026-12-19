@@ -155,9 +155,9 @@ const reviewsListTemplate = `
 
         document.addEventListener('DOMContentLoaded', () => {
             const urlPage = Number(new URLSearchParams(window.location.search).get('page')) || 1;
-            // 서버가 1페이지를 이미 그려 둔 경우 초기 재요청을 생략한다
+            // 서버가 1페이지를 이미 그려 둔 경우 초기 재요청을 생략하되, 페이지가 더 있을 가능성이 있으면 목록·페이지네이션을 동기화한다
             const list = document.getElementById('reviewsList');
-            if (urlPage <= 1 && list && list.dataset.ssr === '1') return;
+            if (urlPage <= 1 && list && list.dataset.ssr === '1' && list.children.length < itemsPerPage) return;
             loadReviews(urlPage > 0 ? urlPage : 1);
         });
 

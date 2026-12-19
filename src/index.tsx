@@ -1562,11 +1562,15 @@ app.get('/reviews', async (c) => {
     try {
         if (c.env.DB) {
             const result = await c.env.DB.prepare(`
-                SELECT p.id, p.title, p.content, p.author_name, p.rating, p.created_at,
-                       c.title as course_title
+                SELECT p.id, p.title, p.content,
+                       COALESCE(u.name, p.author_name) as author_name,
+                       p.rating, p.created_at,
+                       COALESCE(c.title, ac.name) as course_title
                 FROM posts p
+                LEFT JOIN users u ON p.author_id = u.id
                 LEFT JOIN courses c ON p.course_id = c.id
-                WHERE p.category = 'review' AND p.status = 'published'
+                LEFT JOIN approved_courses ac ON p.course_id = ac.id
+                WHERE p.category = 'review' AND p.status = 'published' AND p.author_id IS NOT NULL
                 ORDER BY p.created_at DESC
                 LIMIT 8
             `).all<PublicReviewCard>();

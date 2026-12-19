@@ -17,7 +17,7 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
             <header class="h-16 bg-white/90 backdrop-blur-md border-b border-slate-200/60 flex items-center justify-between px-4 sm:px-8 shadow-sm z-10 shrink-0">
                 <div class="flex items-center min-w-0 gap-3">
                     <h2 class="text-lg sm:text-xl font-black text-slate-900 tracking-tight truncate">수강후기 관리</h2>
-                    <span class="hidden sm:inline text-sm text-slate-500 truncate">홈페이지 노출은 <code class="text-xs bg-slate-100 px-1 rounded">공개(published)</code> 상태입니다.</span>
+                    <span class="hidden sm:inline text-sm text-slate-500 truncate">수강생 작성 후기는 <code class="text-xs bg-amber-50 text-amber-800 px-1 rounded">승인 대기</code>로 접수되며, 관리자가 <code class="text-xs bg-emerald-50 text-emerald-800 px-1 rounded">승인(공개)</code> 처리한 후기만 홈페이지에 노출됩니다.</span>
                 </div>
                 <button type="button" onclick="openReviewCreateModal()" class="shrink-0 px-4 py-2.5 rounded-2xl bg-sky-600 text-white text-sm font-black shadow-sm hover:bg-slate-900 transition">
                     <i class="fas fa-plus mr-2"></i>수강후기 등록
@@ -29,8 +29,8 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
                     <div class="flex flex-wrap gap-3 items-center">
                         <select id="statusFilter" onchange="loadReviews(1)" class="px-4 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-sky-500 text-sm font-bold text-slate-700">
                             <option value="">전체 상태</option>
-                            <option value="hidden">승인 대기(비공개)</option>
-                            <option value="published">공개됨</option>
+                            <option value="hidden">승인 대기(미공개)</option>
+                            <option value="published">승인 완료(공개)</option>
                         </select>
                         <button type="button" onclick="loadReviews(1)" class="p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-sky-600 transition" title="새로고침"><i class="fas fa-sync-alt"></i></button>
                         <span id="searchResultText" class="text-sm text-slate-500"></span>
@@ -401,7 +401,7 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
                 tbody.innerHTML = result.data.map(function(review) {
                     const isPub = review.status === 'published';
                     const stClass = isPub ? 'bg-emerald-100 text-emerald-800' : (review.status === 'draft' ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800');
-                    const stLabel = isPub ? '공개' : (review.status === 'draft' ? '임시' : '비공개');
+                    const stLabel = isPub ? '승인(공개)' : (review.status === 'draft' ? '임시저장' : '승인 대기');
                     const courseTitle = review.course_title || ('과정 #' + (review.course_id || ''));
                     const contentPlain = escapeHtml((review.content || '').replace(/<[^>]+>/g, ' ').trim().substring(0, 120));
                     return '<tr class="hover:bg-slate-50 transition">' +
@@ -411,8 +411,8 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
                         '<td class="px-4 sm:px-6 py-4 whitespace-nowrap text-sm text-slate-500">' + escapeHtml(new Date(review.created_at).toLocaleString('ko-KR')) + '</td>' +
                         '<td class="px-4 sm:px-6 py-4 whitespace-nowrap text-right text-sm font-medium">' +
                         (isPub
-                            ? '<button type="button" onclick="setReviewPublished(' + review.id + ', false)" class="text-amber-600 hover:text-amber-900 mr-2 font-bold"><i class="fas fa-eye-slash"></i> 비공개</button>'
-                            : '<button type="button" onclick="setReviewPublished(' + review.id + ', true)" class="text-emerald-600 hover:text-emerald-900 mr-2 font-bold"><i class="fas fa-check"></i> 공개</button>') +
+                            ? '<button type="button" onclick="setReviewPublished(' + review.id + ', false)" class="text-amber-600 hover:text-amber-900 mr-2 font-bold"><i class="fas fa-eye-slash"></i> 승인 취소</button>'
+                            : '<button type="button" onclick="setReviewPublished(' + review.id + ', true)" class="text-emerald-600 hover:text-emerald-900 mr-2 font-bold"><i class="fas fa-check"></i> 승인(공개)</button>') +
                         '<button type="button" onclick="deleteReview(' + review.id + ')" class="text-red-600 hover:text-red-900 font-bold"><i class="fas fa-trash"></i> 삭제</button></td>' +
                         '</tr>';
                 }).join('');
@@ -451,7 +451,7 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
         }
 
         async function setReviewPublished(id, published) {
-            if (!confirm(published ? '이 후기를 공개(홈페이지 노출)하시겠습니까?' : '비공개(승인 대기)로 바꾸시겠습니까?')) return;
+            if (!confirm(published ? '이 후기를 승인하여 홈페이지에 공개하시겠습니까?' : '승인을 취소하고 비공개(승인 대기)로 전환하시겠습니까?')) return;
             try {
                 const token = localStorage.getItem('token');
                 const response = await fetch('/api/posts/' + id, {

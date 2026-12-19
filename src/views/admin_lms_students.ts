@@ -288,8 +288,8 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                     const leaveActionsHtml = resolvedSessionId
                         ? '<div class="inline-flex items-center justify-center gap-1.5 flex-wrap">' +
                             resetPwdBtnHtml +
-                            '<button type="button" onclick="window.__openLmsLeaveModal(' + Number(studentId) + ', \'dropout\')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black hover:bg-rose-600 hover:text-white transition whitespace-nowrap" title="수강 중 포기 — 기록 보존 및 출석부 (중도탈락) 표기">중도포기</button>' +
-                            '<button type="button" onclick="window.__openLmsLeaveModal(' + Number(studentId) + ', \'cancel\')" class="px-2.5 py-1.5 rounded-xl bg-slate-50 text-slate-600 border border-slate-200 text-xs font-black hover:bg-red-700 hover:text-white hover:border-red-700 transition whitespace-nowrap" title="완전 삭제 — 출석부 등 모든 자료 미잔존">등록 취소</button>' +
+                            '<button type="button" onclick="window.__openLmsLeaveModal(' + Number(studentId) + ', &#39;dropout&#39;)" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black hover:bg-rose-600 hover:text-white transition whitespace-nowrap" title="수강 중 포기 — 기록 보존 및 출석부 (중도탈락) 표기">중도포기</button>' +
+                            '<button type="button" onclick="window.__openLmsLeaveModal(' + Number(studentId) + ', &#39;cancel&#39;)" class="px-2.5 py-1.5 rounded-xl bg-slate-50 text-slate-600 border border-slate-200 text-xs font-black hover:bg-red-700 hover:text-white hover:border-red-700 transition whitespace-nowrap" title="완전 삭제 — 출석부 등 모든 자료 미잔존">등록 취소</button>' +
                           '</div>'
                         : '<div class="inline-flex items-center justify-center">' + resetPwdBtnHtml + '</div>';
                     return '<tr class="group hover:bg-slate-50/80 transition-all duration-300 cursor-pointer" data-href="' + href + '">' +
@@ -358,7 +358,7 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                         '<td class="px-6 py-4 text-center whitespace-nowrap">' +
                             '<div class="inline-flex items-center justify-center gap-1.5">' +
                                 '<button type="button" onclick="window.__restoreLmsDropped(' + uid + ')" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black hover:bg-emerald-600 hover:text-white transition">수강 복귀</button>' +
-                                '<button type="button" onclick="window.__openLmsLeaveModal(' + uid + ', \'cancel\')" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-black hover:bg-red-700 hover:text-white transition" title="완전 삭제 — 출석부 등 모든 자료에서 제거">등록 취소</button>' +
+                                '<button type="button" onclick="window.__openLmsLeaveModal(' + uid + ', &#39;cancel&#39;)" class="px-2.5 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-black hover:bg-red-700 hover:text-white transition" title="완전 삭제 — 출석부 등 모든 자료에서 제거">등록 취소</button>' +
                             '</div>' +
                         '</td>' +
                     '</tr>';
