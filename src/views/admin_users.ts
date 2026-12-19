@@ -390,7 +390,7 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
                             <button onclick="editUser(\${user.id})" class="w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 flex items-center justify-center transition" title="수정">
                                 <i class="fas fa-edit text-xs"></i>
                             </button>
-                            <button onclick="resetPassword(\${user.id})" class="w-8 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-600 flex items-center justify-center transition" title="비밀번호 초기화">
+                            <button onclick="resetPassword(\${user.id})" class="w-8 h-8 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-600 flex items-center justify-center transition" title="임시 비밀번호 발급">
                                 <i class="fas fa-key text-xs"></i>
                             </button>
                             <button onclick="deleteUser(\${user.id})" class="w-8 h-8 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center transition" title="삭제">
@@ -441,7 +441,7 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
                                         <i class="fas fa-key text-lg"></i>
                                     </div>
                                     <div>
-                                        <h3 class="text-base font-extrabold text-slate-900 tracking-tight">비밀번호 초기화</h3>
+                                        <h3 class="text-base font-extrabold text-slate-900 tracking-tight">임시 비밀번호 발급</h3>
                                         <p class="text-xs text-slate-500 mt-0.5">선택한 회원의 임시 비밀번호를 발급합니다.</p>
                                     </div>
                                 </div>
@@ -488,7 +488,7 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
                                 </button>
                                 <button type="button" id="confirmResetBtn" onclick="executeResetPassword(\${user.id})" class="px-5 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 shadow-sm transition flex items-center gap-2">
                                     <i class="fas fa-rotate-right"></i>
-                                    <span>초기화 실행</span>
+                                    <span>임시 비밀번호 발급</span>
                                 </button>
                             </div>
                         </div>
@@ -576,20 +576,20 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
                     if (step1) step1.classList.add('hidden');
                     if (step2) step2.classList.remove('hidden');
                 } else {
-                    if (errText) errText.textContent = (result && result.error) || '비밀번호 초기화에 실패했습니다.';
+                    if (errText) errText.textContent = (result && result.error) || '임시 비밀번호 발급에 실패했습니다.';
                     if (errBox) errBox.classList.remove('hidden');
                     if (btn) {
                         btn.disabled = false;
-                        btn.innerHTML = '<i class="fas fa-rotate-right"></i><span>초기화 실행</span>';
+                        btn.innerHTML = '<i class="fas fa-rotate-right"></i><span>임시 비밀번호 발급</span>';
                     }
                 }
             } catch (e) {
-                console.error('비밀번호 초기화 실패:', e);
+                console.error('임시 비밀번호 발급 실패:', e);
                 if (errText) errText.textContent = '서버 연결에 실패했습니다.';
                 if (errBox) errBox.classList.remove('hidden');
                 if (btn) {
                     btn.disabled = false;
-                    btn.innerHTML = '<i class="fas fa-rotate-right"></i><span>초기화 실행</span>';
+                    btn.innerHTML = '<i class="fas fa-rotate-right"></i><span>임시 비밀번호 발급</span>';
                 }
             }
         }

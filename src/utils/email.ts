@@ -142,7 +142,7 @@ export async function sendTempPasswordEmail(
           <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px;">
             <h2 style="color: #1e293b; margin-bottom: 16px;">안녕하세요, ${name}님</h2>
             <p style="color: #475569; line-height: 1.7; margin-bottom: 20px;">
-              요청하신 계정 비밀번호 초기화가 완료되어 임시 비밀번호를 발급해 드립니다.
+              요청하신 계정의 임시 비밀번호가 발급되었습니다.
             </p>
             <p style="font-size: 28px; letter-spacing: 0.22em; font-weight: 800; text-align: center; background: #fffbeb; color: #b45309; border: 1px solid #fde68a; padding: 16px; border-radius: 12px; margin: 0 0 24px; font-family: monospace;">
               ${pwd}

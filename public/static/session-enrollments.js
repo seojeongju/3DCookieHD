@@ -78,7 +78,7 @@
                         '<td class="p-2 text-slate-600">' + phone + '</td>' +
                         '<td class="p-2 text-center whitespace-nowrap">' +
                         '<button type="button" class="text-sky-600 hover:text-sky-800 text-xs font-bold enroll-send-pin mr-2" data-user-id="' + e.user_id + '">메일</button>' +
-                        '<button type="button" class="text-amber-600 hover:text-amber-800 text-xs font-bold enroll-reset-pwd mr-2" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-email="' + esc(e.email || '') + '" title="임시 비밀번호 발급 — 다음 로그인 시 새 비밀번호 재설정 필수">비번초기화</button>' +
+                        '<button type="button" class="text-amber-600 hover:text-amber-800 text-xs font-bold enroll-reset-pwd mr-2" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-email="' + esc(e.email || '') + '" title="임시 비밀번호 발급 — 다음 로그인 시 새 비밀번호 재설정 필수">임시비번 발급</button>' +
                         '<button type="button" class="text-rose-600 hover:text-rose-800 text-xs font-bold enroll-dropout mr-2" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-attendance-count="' + attCount + '" title="수강 중 포기 — 기록 보존 및 출석부 (중도탈락) 표기">중도포기</button>' +
                         '<button type="button" class="text-slate-500 hover:text-red-700 text-xs font-bold enroll-remove" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-attendance-count="' + attCount + '" title="완전 삭제 — 출석부 등 모든 자료 미잔존">등록 취소</button>' +
                         '</td></tr>';
@@ -243,7 +243,7 @@
                 if (s2) s2.classList.remove('hidden');
             } else {
                 if (err) {
-                    err.textContent = (res && res.error) || '비밀번호 초기화 실패';
+                    err.textContent = (res && res.error) || '임시 비밀번호 발급 실패';
                     err.classList.remove('hidden');
                 }
                 if (btn) { btn.disabled = false; btn.textContent = '임시 비밀번호 발급'; }

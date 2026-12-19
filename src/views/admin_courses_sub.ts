@@ -1699,7 +1699,7 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
             <div class="bg-white rounded-[2.5rem] border border-slate-200/60 shadow-xl w-full max-w-md overflow-hidden">
                 <div id="enrollResetPwdStep1">
                     <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
-                        <h3 class="text-lg font-black text-slate-800"><i class="fas fa-key text-amber-500 mr-2"></i>비밀번호 초기화</h3>
+                        <h3 class="text-lg font-black text-slate-800"><i class="fas fa-key text-amber-500 mr-2"></i>임시 비밀번호 발급</h3>
                         <button type="button" id="enrollResetPwdClose1" class="w-8 h-8 rounded-xl text-slate-400 hover:bg-slate-100 flex items-center justify-center"><i class="fas fa-times"></i></button>
                     </div>
                     <div class="p-6 space-y-4">
@@ -1744,6 +1744,6 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
     <script>
         window.ENROLL_SESSION_ID = ${sessionId ? JSON.stringify(sessionId) : 'null'};
     </script>
-    <script src="/static/session-enrollments.js?v=20261219"></script>
+    <script src="/static/session-enrollments.js?v=20261219b"></script>
     `
     );

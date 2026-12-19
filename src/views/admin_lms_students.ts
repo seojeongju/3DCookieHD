@@ -284,7 +284,7 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                     const href = isAdmin
                         ? '/admin/students/' + studentId + '/journey'
                         : '/teacher/courses/' + courseId + '/lms/students/' + studentId + '/consultation?type=hrd';
-                    const resetPwdBtnHtml = '<button type="button" onclick="window.__openLmsResetPwdModal(' + Number(studentId) + ')" class="px-2.5 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-black hover:bg-amber-500 hover:text-white transition whitespace-nowrap" title="임시 비밀번호 발급 — 다음 로그인 시 새 비밀번호 재설정 필수">비번 초기화</button>';
+                    const resetPwdBtnHtml = '<button type="button" onclick="window.__openLmsResetPwdModal(' + Number(studentId) + ')" class="px-2.5 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-black hover:bg-amber-500 hover:text-white transition whitespace-nowrap" title="임시 비밀번호 발급 — 다음 로그인 시 새 비밀번호 재설정 필수">임시비번 발급</button>';
                     const leaveActionsHtml = resolvedSessionId
                         ? '<div class="inline-flex items-center justify-center gap-1.5 flex-wrap">' +
                             resetPwdBtnHtml +
@@ -988,7 +988,7 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                         if (step2) step2.classList.remove('hidden');
                     } else {
                         if (errBox) {
-                            errBox.textContent = (json && json.error) || '비밀번호 초기화에 실패했습니다.';
+                            errBox.textContent = (json && json.error) || '임시 비밀번호 발급에 실패했습니다.';
                             errBox.classList.remove('hidden');
                         }
                         if (btn) { btn.disabled = false; btn.textContent = '임시 비밀번호 발급'; }
@@ -1145,7 +1145,7 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
         <div class="bg-white rounded-[2.5rem] border border-slate-200/60 shadow-2xl w-full max-w-md overflow-hidden">
             <div id="lmsResetPwdStep1">
                 <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
-                    <h3 class="text-lg font-black text-slate-900"><i class="fas fa-key text-amber-500 mr-2"></i>비밀번호 초기화</h3>
+                    <h3 class="text-lg font-black text-slate-900"><i class="fas fa-key text-amber-500 mr-2"></i>임시 비밀번호 발급</h3>
                     <button type="button" onclick="window.__closeLmsResetPwdModal()" class="w-8 h-8 rounded-xl text-slate-400 hover:bg-slate-100 flex items-center justify-center"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="p-6 space-y-4">
