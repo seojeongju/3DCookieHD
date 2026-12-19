@@ -1327,7 +1327,6 @@ app.get('/teacher/exams/question-bank', (c) => {
     return c.html(adminHrdExamsHtml(teacherSidebar('exams-question-bank', 'exams'), { questionBankOnly: true }));
 });
 app.get('/teacher/surveys', (c) => c.redirect('/teacher/courses?tab=surveys'));
-app.get('/teacher/posts', (c) => c.html(adminPostsListHtml(teacherSidebar('posts'))));
 app.get('/teacher/courses/:id/lms/counseling', (c) => c.html(adminHrdCounselingHtml(c.req.param('id'), teacherSidebar('courses', 'counseling'))));
 
 // 강사용 LMS 페이지 라우트 (강의실 입장 후 이동하는 경로들)

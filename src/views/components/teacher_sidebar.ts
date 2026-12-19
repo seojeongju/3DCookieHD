@@ -120,22 +120,6 @@ ${sidebarMobileCss}
             </div>
         </div>
 
-        <!-- 커뮤니티 및 기타 -->
-        <div class="space-y-3">
-            <div class="px-5 flex items-center gap-3">
-                <span class="w-1.5 h-1.5 rounded-full bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.5)]"></span>
-                <span class="text-[10px] font-black text-gray-500 uppercase tracking-[0.2em]">기타 관리</span>
-            </div>
-            <div class="space-y-1.5">
-                <a href="/teacher/posts" class="flex items-center px-5 py-4 rounded-2xl transition-all duration-500 group ${activeMenu === 'posts' ? 'bg-blue-600 text-white shadow-xl shadow-blue-900/40 border border-white/10' : 'text-gray-400 hover:bg-white/5 hover:text-white'}">
-                    <div class="w-8 flex justify-center">
-                        <i class="fas fa-comments text-sm ${activeMenu === 'posts' ? 'text-white' : 'text-gray-400 group-hover:text-blue-400 transition-colors'}"></i>
-                    </div>
-                    <span class="font-black text-sm tracking-tight">커뮤니티 관리</span>
-                </a>
-            </div>
-        </div>
-
         <!-- 설정 -->
         <div class="space-y-3 pb-8">
             <div class="px-5 flex items-center gap-3">

@@ -273,10 +273,6 @@ export const teacherDashboardHtml = `
                            <div class="relative z-10">
                                 <h3 class="text-xl font-outfit font-black text-white tracking-tight mb-8">인텔리전스 엔진</h3>
                                 <div class="grid grid-cols-2 gap-4">
-                                    <a href="/teacher/posts" class="flex flex-col items-center justify-center p-6 bg-white/10 hover:bg-white hover:text-brand-900 border border-white/20 rounded-3xl transition-all duration-500 group/btn">
-                                        <i class="fas fa-bullhorn text-2xl mb-3 group-hover/btn:scale-110 transition-transform"></i>
-                                        <span class="text-[10px] font-black uppercase tracking-widest">Notice</span>
-                                    </a>
                                     <a href="/teacher/courses?tab=attendance" class="flex flex-col items-center justify-center p-6 bg-white/10 hover:bg-white hover:text-amber-600 border border-white/20 rounded-3xl transition-all duration-500 group/btn">
                                         <i class="fas fa-qrcode text-2xl mb-3 group-hover/btn:scale-110 transition-transform"></i>
                                         <span class="text-[10px] font-black uppercase tracking-widest">QR Log</span>

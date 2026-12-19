@@ -119,7 +119,7 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
                         <h3 class="text-base sm:text-lg font-bold text-gray-800 truncate">과정 공지사항</h3>
                         <div class="flex items-center gap-3 shrink-0">
                             <button type="button" onclick="openLmsNoticeModal()" class="text-xs font-bold text-sky-600 hover:text-slate-900">회차 공지 등록</button>
-                            <a id="noticesMoreLink" href="#" class="text-xs text-gray-500 hover:text-gray-700">더보기</a>
+                            <a id="noticesMoreLink" href="/admin/posts" class="hidden text-xs text-gray-500 hover:text-gray-700">더보기</a>
                         </div>
                     </div>
                     <ul class="space-y-3 text-sm text-gray-600" id="noticesContainer">
@@ -479,10 +479,9 @@ export const adminLmsDashboardHtml = (sidebar: string = hrdSidebar('courses')) =
             var container = document.getElementById('noticesContainer');
             var moreLink = document.getElementById('noticesMoreLink');
 
-            // 더보기 링크 설정
             var isAdmin = window.location.pathname.startsWith('/admin');
-            if (moreLink) {
-                moreLink.href = isAdmin ? '/admin/posts' : '/teacher/posts';
+            if (moreLink && isAdmin) {
+                moreLink.classList.remove('hidden');
             }
 
             try {
