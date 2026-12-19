@@ -16,7 +16,8 @@ async function sendHtmlEmail(
     console.warn('[email] RESEND_API_KEY 없음 — 발송 불가');
     return { ok: false, error: '이메일 API 키(RESEND_API_KEY)가 설정되지 않았습니다.', simulated: true };
   }
-  const fromAddr = env.MAIL_FROM || '와우쓰리디 홍대센터 <noreply@3dcookiehd.com>';
+  const fromAddr = env.MAIL_FROM || '와우쓰리디 홍대센터 <3dcookiehd@3dcookiehd.com>';
+  const replyTo = String(env.MAIL_REPLY_TO || '3dcookiehd@naver.com').trim();
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -27,6 +28,7 @@ async function sendHtmlEmail(
       body: JSON.stringify({
         from: fromAddr,
         to: [to],
+        ...(replyTo ? { reply_to: replyTo } : {}),
         subject,
         html,
       }),
@@ -88,6 +90,7 @@ export async function sendClassroomPinEmail(
             <p style="color: #64748b; font-size: 12px; margin-top: 24px; word-break: break-all;">${classroomUrl}</p>
             <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 32px 0;">
             <p style="color: #94a3b8; font-size: 12px;">본인이 아닌 경우 이 메일을 무시하시고 센터에 알려 주세요.</p>
+            <p style="color: #64748b; font-size: 12px; margin-top: 8px;">문의·회신 이메일: <a href="mailto:${escapeHtml(String(env.MAIL_REPLY_TO || '3dcookiehd@naver.com'))}" style="color: #0284c7;">${escapeHtml(String(env.MAIL_REPLY_TO || '3dcookiehd@naver.com'))}</a></p>
           </div>`;
   return sendHtmlEmail(env, email, `[3DCookie HD] ${courseLabel || '과정'} 강의실 인증 코드 안내`, html, '이메일 발송에 실패했습니다.');
 }
@@ -116,6 +119,9 @@ export async function sendResetPasswordEmail(
             <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 32px 0;">
             <p style="color: #94a3b8; font-size: 12px;">
               본인이 요청하지 않았다면 이 메일을 무시하셔도 됩니다.
+            </p>
+            <p style="color: #64748b; font-size: 12px; margin-top: 8px;">
+              문의·회신 이메일: <a href="mailto:${escapeHtml(String(env.MAIL_REPLY_TO || '3dcookiehd@naver.com'))}" style="color: #0284c7;">${escapeHtml(String(env.MAIL_REPLY_TO || '3dcookiehd@naver.com'))}</a>
             </p>
           </div>
         `;
@@ -150,6 +156,7 @@ export async function sendTempPasswordEmail(
             <p style="color: #64748b; font-size: 12px; margin-top: 24px; word-break: break-all;">${url}</p>
             <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 32px 0;">
             <p style="color: #94a3b8; font-size: 12px;">본인이 요청하지 않았다면 담당 강사 또는 센터로 바로 문의해 주세요.</p>
+            <p style="color: #64748b; font-size: 12px; margin-top: 8px;">문의·회신 이메일: <a href="mailto:${escapeHtml(String(env.MAIL_REPLY_TO || '3dcookiehd@naver.com'))}" style="color: #0284c7;">${escapeHtml(String(env.MAIL_REPLY_TO || '3dcookiehd@naver.com'))}</a></p>
           </div>`;
   return sendHtmlEmail(env, email, '[3DCookie HD] 임시 비밀번호 발급 안내', html, '이메일 발송에 실패했습니다. 임시 비밀번호를 직접 전달해 주세요.');
 }
