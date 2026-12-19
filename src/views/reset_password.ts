@@ -27,14 +27,14 @@ export const resetPasswordHtml = `
             <div>
                 <label class="block text-xs font-black text-gray-400 uppercase tracking-widest mb-3 ml-1">새 비밀번호</label>
                 <div class="relative">
-                    <input type="password" id="password" required minlength="8" class="w-full pl-12 pr-4 py-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-4 focus:ring-blue-100 transition text-sm" placeholder="8자 이상 입력">
+                    <input type="password" id="password" required minlength="6" class="w-full pl-12 pr-4 py-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-4 focus:ring-blue-100 transition text-sm" placeholder="6자 이상 입력">
                     <i class="fas fa-key absolute left-5 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
                 </div>
             </div>
             <div>
                 <label class="block text-xs font-black text-gray-400 uppercase tracking-widest mb-3 ml-1">비밀번호 확인</label>
                 <div class="relative">
-                    <input type="password" id="confirmPassword" required minlength="8" class="w-full pl-12 pr-4 py-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-4 focus:ring-blue-100 transition text-sm" placeholder="비밀번호 다시 입력">
+                    <input type="password" id="confirmPassword" required minlength="6" class="w-full pl-12 pr-4 py-4 bg-gray-50 border-none rounded-2xl outline-none focus:ring-4 focus:ring-blue-100 transition text-sm" placeholder="비밀번호 다시 입력">
                     <i class="fas fa-check-circle absolute left-5 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
                 </div>
             </div>

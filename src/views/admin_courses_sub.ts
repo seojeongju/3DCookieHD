@@ -1563,7 +1563,7 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
                                 <tr>
                                     <th class="p-2 text-left border-b border-slate-200">이름</th>
                                     <th class="p-2 text-left border-b border-slate-200">연락처</th>
-                                    <th class="p-2 w-44 text-center border-b border-slate-200">관리</th>
+                                    <th class="p-2 w-56 text-center border-b border-slate-200">관리</th>
                                 </tr>
                             </thead>
                             <tbody id="enrolledListBody" class="divide-y divide-slate-100">
@@ -1694,6 +1694,47 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
             </div>
         </div>
 
+        <!-- 수강생 비밀번호 초기화 / 임시 비밀번호 발급 모달 -->
+        <div id="enrollResetPwdModal" class="hidden fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-white rounded-[2.5rem] border border-slate-200/60 shadow-xl w-full max-w-md overflow-hidden">
+                <div id="enrollResetPwdStep1">
+                    <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
+                        <h3 class="text-lg font-black text-slate-800"><i class="fas fa-key text-amber-500 mr-2"></i>비밀번호 초기화</h3>
+                        <button type="button" id="enrollResetPwdClose1" class="w-8 h-8 rounded-xl text-slate-400 hover:bg-slate-100 flex items-center justify-center"><i class="fas fa-times"></i></button>
+                    </div>
+                    <div class="p-6 space-y-4">
+                        <p id="enrollResetPwdTarget" class="text-sm font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-2xl p-3.5"></p>
+                        <div class="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 leading-relaxed">
+                            기존 비밀번호는 즉시 만료되고 <strong>무작위 8자리 임시 비밀번호</strong>가 발급됩니다. 수강생은 다음 로그인 시 <strong>새 비밀번호(6자 이상)로 반드시 재설정</strong>해야 합니다.
+                        </div>
+                        <label class="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-sky-50/50 transition">
+                            <input type="checkbox" id="enrollResetPwdSendEmail" class="w-4 h-4 accent-sky-600 rounded">
+                            <span class="text-xs font-bold text-slate-700">등록된 이메일로 임시 비밀번호 함께 발송</span>
+                        </label>
+                        <p id="enrollResetPwdErr" class="hidden text-xs font-bold text-rose-600"></p>
+                    </div>
+                    <div class="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                        <button type="button" id="enrollResetPwdCancel" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition">취소</button>
+                        <button type="button" id="enrollResetPwdConfirm" class="px-4 py-2 rounded-xl text-sm font-bold bg-amber-500 text-white hover:bg-amber-600 transition">임시 비밀번호 발급</button>
+                    </div>
+                </div>
+                <div id="enrollResetPwdStep2" class="hidden p-6 text-center space-y-4">
+                    <div class="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto"><i class="fas fa-check text-xl"></i></div>
+                    <div>
+                        <h3 class="text-lg font-black text-slate-800">임시 비밀번호 발급 완료</h3>
+                        <p id="enrollResetPwdDoneTarget" class="text-xs text-slate-500 mt-1"></p>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                        <code id="enrollIssuedTempPwd" class="text-2xl font-black text-indigo-600 tracking-[0.18em] font-mono select-all flex-1 text-center"></code>
+                        <button type="button" id="enrollCopyTempPwd" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:text-indigo-600 transition shrink-0">복사</button>
+                    </div>
+                    <div id="enrollResetPwdEmailStatus" class="hidden"></div>
+                    <p class="text-[11px] text-slate-400">보안상 창을 닫으면 임시 비밀번호를 다시 확인할 수 없습니다.</p>
+                    <button type="button" id="enrollResetPwdDoneClose" class="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-indigo-600 transition">확인 및 닫기</button>
+                </div>
+            </div>
+        </div>
+
         <div id="enrollEmptyState" class="bg-white border border-slate-200 rounded-lg p-12 text-center text-slate-500">
             <i class="fas fa-calendar-check text-4xl mb-3 block text-slate-300"></i>
             <p class="font-medium">위에서 회차를 선택한 뒤 [조회]를 누르세요.</p>
@@ -1703,6 +1744,6 @@ export const adminCoursesSessionEnrollmentsHtml = (sessionId?: string) =>
     <script>
         window.ENROLL_SESSION_ID = ${sessionId ? JSON.stringify(sessionId) : 'null'};
     </script>
-    <script src="/static/session-enrollments.js?v=20261218"></script>
+    <script src="/static/session-enrollments.js?v=20261219"></script>
     `
     );

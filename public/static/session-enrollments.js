@@ -78,10 +78,20 @@
                         '<td class="p-2 text-slate-600">' + phone + '</td>' +
                         '<td class="p-2 text-center whitespace-nowrap">' +
                         '<button type="button" class="text-sky-600 hover:text-sky-800 text-xs font-bold enroll-send-pin mr-2" data-user-id="' + e.user_id + '">메일</button>' +
+                        '<button type="button" class="text-amber-600 hover:text-amber-800 text-xs font-bold enroll-reset-pwd mr-2" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-email="' + esc(e.email || '') + '" title="임시 비밀번호 발급 — 다음 로그인 시 새 비밀번호 재설정 필수">비번초기화</button>' +
                         '<button type="button" class="text-rose-600 hover:text-rose-800 text-xs font-bold enroll-dropout mr-2" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-attendance-count="' + attCount + '" title="수강 중 포기 — 기록 보존 및 출석부 (중도탈락) 표기">중도포기</button>' +
                         '<button type="button" class="text-slate-500 hover:text-red-700 text-xs font-bold enroll-remove" data-user-id="' + e.user_id + '" data-name="' + name.replace(/"/g, '&quot;') + '" data-attendance-count="' + attCount + '" title="완전 삭제 — 출석부 등 모든 자료 미잔존">등록 취소</button>' +
                         '</td></tr>';
                 }).join('');
+                tbody.querySelectorAll('.enroll-reset-pwd').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        openEnrollResetPwdModal(
+                            btn.getAttribute('data-user-id'),
+                            btn.getAttribute('data-name'),
+                            btn.getAttribute('data-email')
+                        );
+                    });
+                });
                 tbody.querySelectorAll('.enroll-dropout').forEach(function (btn) {
                     btn.addEventListener('click', function () {
                         openLeaveModal(
@@ -164,6 +174,86 @@
                     true
                 );
             });
+        });
+    }
+
+    var resetPwdUserId = null;
+
+    function openEnrollResetPwdModal(uid, name, email) {
+        var modal = document.getElementById('enrollResetPwdModal');
+        if (!modal || !uid) return;
+        resetPwdUserId = uid;
+        var label = (name || '수강생') + (email ? ' (' + email + ')' : '');
+        var t1 = document.getElementById('enrollResetPwdTarget');
+        var t2 = document.getElementById('enrollResetPwdDoneTarget');
+        var err = document.getElementById('enrollResetPwdErr');
+        var chk = document.getElementById('enrollResetPwdSendEmail');
+        var emailStatus = document.getElementById('enrollResetPwdEmailStatus');
+        var btn = document.getElementById('enrollResetPwdConfirm');
+        var s1 = document.getElementById('enrollResetPwdStep1');
+        var s2 = document.getElementById('enrollResetPwdStep2');
+        if (t1) t1.textContent = label;
+        if (t2) t2.textContent = label;
+        if (err) { err.classList.add('hidden'); err.textContent = ''; }
+        if (chk) chk.checked = Boolean(email && email.indexOf('@') > 0);
+        if (emailStatus) { emailStatus.className = 'hidden'; emailStatus.textContent = ''; }
+        if (btn) { btn.disabled = false; btn.textContent = '임시 비밀번호 발급'; }
+        if (s1) s1.classList.remove('hidden');
+        if (s2) s2.classList.add('hidden');
+        modal.classList.remove('hidden');
+    }
+
+    function closeEnrollResetPwdModal() {
+        var modal = document.getElementById('enrollResetPwdModal');
+        if (modal) modal.classList.add('hidden');
+        resetPwdUserId = null;
+    }
+
+    function executeEnrollResetPwd() {
+        if (!resetPwdUserId) return;
+        var btn = document.getElementById('enrollResetPwdConfirm');
+        var err = document.getElementById('enrollResetPwdErr');
+        var chk = document.getElementById('enrollResetPwdSendEmail');
+        var sendEmail = Boolean(chk && chk.checked);
+        if (err) err.classList.add('hidden');
+        if (btn) { btn.disabled = true; btn.textContent = '발급 중...'; }
+        fetch('/api/users/' + encodeURIComponent(resetPwdUserId) + '/reset-password', {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ send_email: sendEmail })
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            if (res && res.success) {
+                var pwdEl = document.getElementById('enrollIssuedTempPwd');
+                var emailStatus = document.getElementById('enrollResetPwdEmailStatus');
+                if (pwdEl) pwdEl.textContent = res.temp_password || '';
+                if (emailStatus) {
+                    if (sendEmail && res.email_sent) {
+                        emailStatus.textContent = '✓ 등록된 이메일로 임시 비밀번호 안내 메일을 발송했습니다.';
+                        emailStatus.className = 'rounded-xl px-3.5 py-2.5 text-xs font-bold bg-emerald-50 border border-emerald-200 text-emerald-700';
+                    } else if (sendEmail && res.email_error) {
+                        emailStatus.textContent = '메일 발송 실패: ' + res.email_error;
+                        emailStatus.className = 'rounded-xl px-3.5 py-2.5 text-xs font-bold bg-amber-50 border border-amber-200 text-amber-800';
+                    } else {
+                        emailStatus.className = 'hidden';
+                    }
+                }
+                var s1 = document.getElementById('enrollResetPwdStep1');
+                var s2 = document.getElementById('enrollResetPwdStep2');
+                if (s1) s1.classList.add('hidden');
+                if (s2) s2.classList.remove('hidden');
+            } else {
+                if (err) {
+                    err.textContent = (res && res.error) || '비밀번호 초기화 실패';
+                    err.classList.remove('hidden');
+                }
+                if (btn) { btn.disabled = false; btn.textContent = '임시 비밀번호 발급'; }
+            }
+        }).catch(function () {
+            if (err) {
+                err.textContent = '서버 연결 오류가 발생했습니다.';
+                err.classList.remove('hidden');
+            }
+            if (btn) { btn.disabled = false; btn.textContent = '임시 비밀번호 발급'; }
         });
     }
 
@@ -560,10 +650,36 @@
                 if (e.target === modalBackdrop) closeDropoutModal();
             });
         }
+        var erClose1 = document.getElementById('enrollResetPwdClose1');
+        var erCancel = document.getElementById('enrollResetPwdCancel');
+        var erDoneClose = document.getElementById('enrollResetPwdDoneClose');
+        var erConfirm = document.getElementById('enrollResetPwdConfirm');
+        var erCopy = document.getElementById('enrollCopyTempPwd');
+        var erBackdrop = document.getElementById('enrollResetPwdModal');
+        if (erClose1) erClose1.addEventListener('click', closeEnrollResetPwdModal);
+        if (erCancel) erCancel.addEventListener('click', closeEnrollResetPwdModal);
+        if (erDoneClose) erDoneClose.addEventListener('click', closeEnrollResetPwdModal);
+        if (erConfirm) erConfirm.addEventListener('click', executeEnrollResetPwd);
+        if (erCopy) erCopy.addEventListener('click', function () {
+            var el = document.getElementById('enrollIssuedTempPwd');
+            var text = el ? el.textContent.trim() : '';
+            if (!text || !navigator.clipboard) return;
+            navigator.clipboard.writeText(text).then(function () {
+                erCopy.textContent = '복사됨 ✓';
+                setTimeout(function () { erCopy.textContent = '복사'; }, 2000);
+            });
+        });
+        if (erBackdrop) {
+            erBackdrop.addEventListener('click', function (e) {
+                if (e.target === erBackdrop) closeEnrollResetPwdModal();
+            });
+        }
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
                 var modal = document.getElementById('dropoutModal');
                 if (modal && !modal.classList.contains('hidden')) closeDropoutModal();
+                var rmodal = document.getElementById('enrollResetPwdModal');
+                if (rmodal && !rmodal.classList.contains('hidden')) closeEnrollResetPwdModal();
             }
         });
 

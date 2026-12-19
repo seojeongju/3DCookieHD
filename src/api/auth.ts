@@ -240,12 +240,26 @@ auth.get('/me', authMiddleware, async (c) => {
       return errorResponse(c, '인증이 필요합니다', 401);
     }
 
-    // 사용자 정보 조회
-    const userInfo = await getOne<User>(
-      c.env.DB,
-      'SELECT id, email, name, phone, role, status, profile_image, created_at, updated_at FROM users WHERE id = ?',
-      [user.userId]
-    );
+    // 사용자 정보 조회 (is_initial_login 포함, 구버전 스키마 폴백)
+    let userInfo: User | null = null;
+    try {
+      userInfo = await getOne<User>(
+        c.env.DB,
+        'SELECT id, email, name, phone, role, status, profile_image, is_initial_login, created_at, updated_at FROM users WHERE id = ?',
+        [user.userId]
+      );
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? err);
+      if (/no such column:\s*is_initial_login/i.test(msg)) {
+        userInfo = await getOne<User>(
+          c.env.DB,
+          'SELECT id, email, name, phone, role, status, profile_image, created_at, updated_at FROM users WHERE id = ?',
+          [user.userId]
+        );
+      } else {
+        throw err;
+      }
+    }
 
     if (!userInfo) {
       return errorResponse(c, '사용자를 찾을 수 없습니다', 404);
@@ -349,8 +363,12 @@ auth.post('/change-password', authMiddleware, async (c) => {
       return errorResponse(c, '현재 비밀번호와 새 비밀번호를 입력해주세요', 400);
     }
 
-    if (new_password.length < 8) {
-      return errorResponse(c, '새 비밀번호는 최소 8자 이상이어야 합니다', 400);
+    if (String(new_password).length < 6) {
+      return errorResponse(c, '새 비밀번호는 최소 6자 이상이어야 합니다', 400);
+    }
+
+    if (String(current_password) === String(new_password)) {
+      return errorResponse(c, '새 비밀번호는 현재(임시) 비밀번호와 다르게 설정해 주세요', 400);
     }
 
     // 현재 사용자 정보 조회
@@ -373,12 +391,25 @@ auth.post('/change-password', authMiddleware, async (c) => {
     // 새 비밀번호 해싱
     const hashedPassword = await hashPassword(new_password);
 
-    // 비밀번호 업데이트 및 초기 로그인 플래그 해제
-    await execute(
-      c.env.DB,
-      'UPDATE users SET password = ?, is_initial_login = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-      [hashedPassword, user.userId]
-    );
+    // 비밀번호 업데이트 및 초기 로그인 플래그 해제 (구버전 스키마 폴백)
+    try {
+      await execute(
+        c.env.DB,
+        'UPDATE users SET password = ?, is_initial_login = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        [hashedPassword, user.userId]
+      );
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? err);
+      if (/no such column:\s*is_initial_login/i.test(msg)) {
+        await execute(
+          c.env.DB,
+          'UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+          [hashedPassword, user.userId]
+        );
+      } else {
+        throw err;
+      }
+    }
 
     return successResponse(c, null, '비밀번호가 변경되었습니다');
 
@@ -489,8 +520,8 @@ auth.post('/reset-password', async (c: any) => {
     if (!token || !new_password) {
       return errorResponse(c, '토큰과 새 비밀번호가 필요합니다.', 400);
     }
-    if (String(new_password).length < 8) {
-      return errorResponse(c, '새 비밀번호는 최소 8자 이상이어야 합니다.', 400);
+    if (String(new_password).length < 6) {
+      return errorResponse(c, '새 비밀번호는 최소 6자 이상이어야 합니다.', 400);
     }
 
     const now = toSqliteUtcDatetime();

@@ -183,8 +183,8 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
                     </h4>
                     <div>
                         <label class="text-xs font-bold text-gray-500 ml-1 mb-2 block">새 비밀번호</label>
-                        <input type="password" id="userPassword" class="w-full px-4 py-3 bg-gray-50 border-none rounded-xl text-sm outline-none" placeholder="변경 시에만 입력">
-                        <p class="text-xs text-gray-400 mt-2 ml-1">비밀번호는 최소 8자 이상이어야 합니다.</p>
+                        <input type="password" id="userPassword" minlength="6" class="w-full px-4 py-3 bg-gray-50 border-none rounded-xl text-sm outline-none" placeholder="변경 시에만 입력 (신규 미입력 시 무작위 8자리 자동 발급)">
+                        <p class="text-xs text-gray-400 mt-2 ml-1">비밀번호는 최소 6자 이상이어야 합니다.</p>
                     </div>
                 </div>
 
@@ -467,9 +467,14 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
                                 <div class="rounded-2xl bg-amber-50/70 border border-amber-200/60 p-3.5 flex items-start gap-2.5 text-xs text-amber-900 leading-relaxed">
                                     <i class="fas fa-circle-info text-amber-600 mt-0.5 shrink-0"></i>
                                     <div>
-                                        기존 비밀번호는 즉시 만료되고 <strong>무작위 8자리 임시 비밀번호</strong>가 생성됩니다. 사용자는 다음 로그인 시 새 비밀번호 변경 안내를 받게 됩니다.
+                                        기존 비밀번호는 즉시 만료되고 <strong>무작위 8자리 임시 비밀번호</strong>가 생성됩니다. 사용자는 다음 로그인 시 <strong>새 비밀번호(6자 이상)로 반드시 재설정</strong>해야 합니다.
                                     </div>
                                 </div>
+
+                                <label class="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer hover:bg-sky-50/50 transition">
+                                    <input type="checkbox" id="resetSendEmailCheck" class="w-4 h-4 accent-sky-600 rounded">
+                                    <span class="text-xs font-bold text-slate-700">발급된 임시 비밀번호를 회원 이메일로 함께 발송</span>
+                                </label>
 
                                 <div id="resetModalError" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700 flex items-center gap-2">
                                     <i class="fas fa-exclamation-circle shrink-0"></i>
@@ -509,6 +514,8 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
                                     </button>
                                 </div>
 
+                                <div id="resetEmailStatus" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-bold"></div>
+
                                 <div class="rounded-xl bg-slate-50 border border-slate-200/60 px-3.5 py-2.5 text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
                                     <i class="fas fa-shield-halved text-slate-400"></i>
                                     <span>보안상 창을 닫으면 임시 비밀번호를 다시 확인할 수 없습니다.</span>
@@ -538,16 +545,34 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
 
             try {
                 const token = localStorage.getItem('token');
+                const sendEmailCheck = document.getElementById('resetSendEmailCheck');
+                const sendEmail = Boolean(sendEmailCheck && sendEmailCheck.checked);
                 const response = await fetch('/api/users/' + id + '/reset-password', {
                     method: 'POST',
-                    headers: { 'Authorization': 'Bearer ' + token }
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token
+                    },
+                    body: JSON.stringify({ send_email: sendEmail })
                 });
                 const result = await response.json();
                 if (result && result.success) {
                     const step1 = document.getElementById('resetStepConfirm');
                     const step2 = document.getElementById('resetStepDone');
                     const pwdEl = document.getElementById('issuedTempPasswordText');
+                    const emailStatus = document.getElementById('resetEmailStatus');
                     if (pwdEl) pwdEl.textContent = result.temp_password || '';
+                    if (emailStatus) {
+                        if (sendEmail && result.email_sent) {
+                            emailStatus.textContent = '✓ 등록된 이메일로 임시 비밀번호 안내 메일을 발송했습니다.';
+                            emailStatus.className = 'rounded-xl px-3.5 py-2.5 text-xs font-bold bg-emerald-50 border border-emerald-200 text-emerald-700';
+                        } else if (sendEmail && result.email_error) {
+                            emailStatus.textContent = '메일 발송 실패: ' + result.email_error + ' (위 임시 비밀번호를 직접 전달해 주세요)';
+                            emailStatus.className = 'rounded-xl px-3.5 py-2.5 text-xs font-bold bg-amber-50 border border-amber-200 text-amber-800';
+                        } else {
+                            emailStatus.className = 'hidden';
+                        }
+                    }
                     if (step1) step1.classList.add('hidden');
                     if (step2) step2.classList.remove('hidden');
                 } else {
@@ -662,7 +687,11 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
 
                 const result = await response.json();
                 if (result.success) {
-                    alert('회원 정보가 ' + (id ? '수정' : '등록') + '되었습니다.');
+                    if (!id && result.data && result.data.temp_password) {
+                        alert('회원이 등록되었습니다.\\n발급된 임시 비밀번호: ' + result.data.temp_password + '\\n(첫 로그인 시 새 비밀번호 재설정이 필요합니다)');
+                    } else {
+                        alert('회원 정보가 ' + (id ? '수정' : '등록') + '되었습니다.');
+                    }
                     closeUserModal();
                     await loadUsers();
                 } else {

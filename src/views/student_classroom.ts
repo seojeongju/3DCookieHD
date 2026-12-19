@@ -1,6 +1,7 @@
 
 import { footerHtml } from './footer';
 import { navigationHtml } from './components/navigation';
+import { changePasswordModalHtml } from './components/change_password_modal';
 
 export const studentClassroomHtml = (sessionId: string) => `
 <!DOCTYPE html>
@@ -283,6 +284,14 @@ export const studentClassroomHtml = (sessionId: string) => `
                 const res = await fetch('/api/auth/me', { headers: authHeaders() });
                 const json = await res.json();
                 currentUser = json.data || json;
+                if (currentUser && currentUser.id) {
+                    localStorage.setItem('user', JSON.stringify(currentUser));
+                    if (currentUser.is_initial_login === 1 || currentUser.is_initial_login === true) {
+                        if (typeof openChangePasswordModal === 'function') {
+                            openChangePasswordModal({ forced: true });
+                        }
+                    }
+                }
             } catch (e) {}
         }
 
@@ -1957,6 +1966,7 @@ export const studentClassroomHtml = (sessionId: string) => `
             }
         };
     </script>
+${changePasswordModalHtml()}
 </body>
 </html>
 `;

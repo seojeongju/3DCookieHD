@@ -267,6 +267,7 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                     if (sidKey) {
                         studentLeaveMeta[sidKey] = {
                             name: s.user_name || '수강생',
+                            email: s.user_email || '',
                             attCount: Number(s.attendance_count || 0),
                             alreadyDropped: false
                         };
@@ -283,12 +284,14 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                     const href = isAdmin
                         ? '/admin/students/' + studentId + '/journey'
                         : '/teacher/courses/' + courseId + '/lms/students/' + studentId + '/consultation?type=hrd';
+                    const resetPwdBtnHtml = '<button type="button" onclick="window.__openLmsResetPwdModal(' + Number(studentId) + ')" class="px-2.5 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-black hover:bg-amber-500 hover:text-white transition whitespace-nowrap" title="임시 비밀번호 발급 — 다음 로그인 시 새 비밀번호 재설정 필수">비번 초기화</button>';
                     const leaveActionsHtml = resolvedSessionId
-                        ? '<div class="inline-flex items-center justify-center gap-1.5">' +
+                        ? '<div class="inline-flex items-center justify-center gap-1.5 flex-wrap">' +
+                            resetPwdBtnHtml +
                             '<button type="button" onclick="window.__openLmsLeaveModal(' + Number(studentId) + ', \'dropout\')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black hover:bg-rose-600 hover:text-white transition whitespace-nowrap" title="수강 중 포기 — 기록 보존 및 출석부 (중도탈락) 표기">중도포기</button>' +
                             '<button type="button" onclick="window.__openLmsLeaveModal(' + Number(studentId) + ', \'cancel\')" class="px-2.5 py-1.5 rounded-xl bg-slate-50 text-slate-600 border border-slate-200 text-xs font-black hover:bg-red-700 hover:text-white hover:border-red-700 transition whitespace-nowrap" title="완전 삭제 — 출석부 등 모든 자료 미잔존">등록 취소</button>' +
                           '</div>'
-                        : '<span class="text-xs text-slate-300">-</span>';
+                        : '<div class="inline-flex items-center justify-center">' + resetPwdBtnHtml + '</div>';
                     return '<tr class="group hover:bg-slate-50/80 transition-all duration-300 cursor-pointer" data-href="' + href + '">' +
                         '<td class="px-8 py-6">' +
                             '<div class="flex items-center gap-4">' +
@@ -916,6 +919,102 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
                 }
             };
 
+            // LMS 수강생 비밀번호 초기화 / 임시 비밀번호 발급 모달 제어
+            let activeResetPwdUserId = null;
+
+            window.__openLmsResetPwdModal = function(uid) {
+                const meta = studentLeaveMeta[String(uid)] || { name: '수강생', email: '' };
+                activeResetPwdUserId = Number(uid);
+                const modal = document.getElementById('lmsResetPwdModal');
+                const step1 = document.getElementById('lmsResetPwdStep1');
+                const step2 = document.getElementById('lmsResetPwdStep2');
+                const target1 = document.getElementById('lmsResetPwdTarget');
+                const target2 = document.getElementById('lmsResetPwdDoneTarget');
+                const errBox = document.getElementById('lmsResetPwdErr');
+                const emailChk = document.getElementById('lmsResetPwdSendEmail');
+                const emailStatus = document.getElementById('lmsResetPwdEmailStatus');
+                const confirmBtn = document.getElementById('lmsResetPwdConfirmBtn');
+                const label = meta.name + (meta.email ? ' (' + meta.email + ')' : '');
+                if (target1) target1.textContent = label;
+                if (target2) target2.textContent = label;
+                if (errBox) { errBox.classList.add('hidden'); errBox.textContent = ''; }
+                if (emailChk) emailChk.checked = Boolean(meta.email && meta.email.indexOf('@') > 0);
+                if (emailStatus) { emailStatus.className = 'hidden'; emailStatus.textContent = ''; }
+                if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = '임시 비밀번호 발급'; }
+                if (step1) step1.classList.remove('hidden');
+                if (step2) step2.classList.add('hidden');
+                if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
+            };
+
+            window.__closeLmsResetPwdModal = function() {
+                const modal = document.getElementById('lmsResetPwdModal');
+                if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+                activeResetPwdUserId = null;
+            };
+
+            window.__executeLmsResetPwd = async function() {
+                if (!activeResetPwdUserId) return;
+                const btn = document.getElementById('lmsResetPwdConfirmBtn');
+                const errBox = document.getElementById('lmsResetPwdErr');
+                const emailChk = document.getElementById('lmsResetPwdSendEmail');
+                const sendEmail = Boolean(emailChk && emailChk.checked);
+                if (errBox) errBox.classList.add('hidden');
+                if (btn) { btn.disabled = true; btn.textContent = '발급 중...'; }
+                try {
+                    const res = await fetch('/api/users/' + encodeURIComponent(activeResetPwdUserId) + '/reset-password', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
+                        body: JSON.stringify({ send_email: sendEmail })
+                    });
+                    const json = await res.json();
+                    if (json && json.success) {
+                        const pwdEl = document.getElementById('lmsIssuedTempPwd');
+                        const emailStatus = document.getElementById('lmsResetPwdEmailStatus');
+                        if (pwdEl) pwdEl.textContent = json.temp_password || '';
+                        if (emailStatus) {
+                            if (sendEmail && json.email_sent) {
+                                emailStatus.textContent = '✓ 등록된 이메일로 임시 비밀번호 안내 메일을 발송했습니다.';
+                                emailStatus.className = 'rounded-xl px-3.5 py-2.5 text-xs font-bold bg-emerald-50 border border-emerald-200 text-emerald-700';
+                            } else if (sendEmail && json.email_error) {
+                                emailStatus.textContent = '메일 발송 실패: ' + json.email_error;
+                                emailStatus.className = 'rounded-xl px-3.5 py-2.5 text-xs font-bold bg-amber-50 border border-amber-200 text-amber-800';
+                            } else {
+                                emailStatus.className = 'hidden';
+                            }
+                        }
+                        const step1 = document.getElementById('lmsResetPwdStep1');
+                        const step2 = document.getElementById('lmsResetPwdStep2');
+                        if (step1) step1.classList.add('hidden');
+                        if (step2) step2.classList.remove('hidden');
+                    } else {
+                        if (errBox) {
+                            errBox.textContent = (json && json.error) || '비밀번호 초기화에 실패했습니다.';
+                            errBox.classList.remove('hidden');
+                        }
+                        if (btn) { btn.disabled = false; btn.textContent = '임시 비밀번호 발급'; }
+                    }
+                } catch (_) {
+                    if (errBox) {
+                        errBox.textContent = '서버 연결에 실패했습니다.';
+                        errBox.classList.remove('hidden');
+                    }
+                    if (btn) { btn.disabled = false; btn.textContent = '임시 비밀번호 발급'; }
+                }
+            };
+
+            window.__copyLmsTempPwd = function() {
+                const pwdEl = document.getElementById('lmsIssuedTempPwd');
+                const btn = document.getElementById('lmsCopyTempPwdBtn');
+                const text = pwdEl ? pwdEl.textContent.trim() : '';
+                if (!text || !navigator.clipboard) return;
+                navigator.clipboard.writeText(text).then(function() {
+                    if (btn) {
+                        btn.textContent = '복사됨 ✓';
+                        setTimeout(function() { btn.textContent = '복사'; }, 2000);
+                    }
+                });
+            };
+
             document.getElementById('studentSearch').addEventListener('keyup', function(e) {
                 if (e.key === 'Enter') loadStudents(1);
             });
@@ -1038,6 +1137,46 @@ export const adminLmsStudentsHtml = (sidebar: string = hrdSidebar('courses')) =>
             <div class="flex justify-end gap-2">
                 <button type="button" onclick="window.__closeLmsLeaveModal()" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100 transition">닫기</button>
                 <button type="button" id="lmsLeaveSubmitBtn" onclick="window.__submitLmsLeave()" class="px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 text-white hover:bg-rose-700 transition">중도포기 처리</button>
+            </div>
+        </div>
+    </div>
+    <!-- 수강생 관리: 비밀번호 초기화 / 임시 비밀번호 발급 모달 -->
+    <div id="lmsResetPwdModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm items-center justify-center p-4" onclick="if(event.target===this)window.__closeLmsResetPwdModal()">
+        <div class="bg-white rounded-[2.5rem] border border-slate-200/60 shadow-2xl w-full max-w-md overflow-hidden">
+            <div id="lmsResetPwdStep1">
+                <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
+                    <h3 class="text-lg font-black text-slate-900"><i class="fas fa-key text-amber-500 mr-2"></i>비밀번호 초기화</h3>
+                    <button type="button" onclick="window.__closeLmsResetPwdModal()" class="w-8 h-8 rounded-xl text-slate-400 hover:bg-slate-100 flex items-center justify-center"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="p-6 space-y-4">
+                    <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-800" id="lmsResetPwdTarget"></div>
+                    <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                        기존 비밀번호는 즉시 만료되고 <strong>무작위 8자리 임시 비밀번호</strong>가 발급됩니다. 수강생은 다음 로그인 시 <strong>새 비밀번호(6자 이상)로 반드시 재설정</strong>해야 합니다.
+                    </div>
+                    <label class="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-sky-50/50 transition">
+                        <input type="checkbox" id="lmsResetPwdSendEmail" class="w-4 h-4 accent-sky-600 rounded">
+                        <span class="text-xs font-bold text-slate-700">등록된 이메일로 임시 비밀번호 함께 발송</span>
+                    </label>
+                    <p id="lmsResetPwdErr" class="hidden text-xs font-bold text-rose-600"></p>
+                </div>
+                <div class="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                    <button type="button" onclick="window.__closeLmsResetPwdModal()" class="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-200/70 transition">취소</button>
+                    <button type="button" id="lmsResetPwdConfirmBtn" onclick="window.__executeLmsResetPwd()" class="px-5 py-2 rounded-xl bg-amber-500 text-white text-xs font-black hover:bg-amber-600 transition">임시 비밀번호 발급</button>
+                </div>
+            </div>
+            <div id="lmsResetPwdStep2" class="hidden p-6 text-center space-y-4">
+                <div class="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto"><i class="fas fa-check text-xl"></i></div>
+                <div>
+                    <h3 class="text-lg font-black text-slate-900">임시 비밀번호 발급 완료</h3>
+                    <p id="lmsResetPwdDoneTarget" class="text-xs text-slate-500 mt-1"></p>
+                </div>
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                    <code id="lmsIssuedTempPwd" class="text-2xl font-black text-indigo-600 tracking-[0.18em] font-mono select-all flex-1 text-center"></code>
+                    <button type="button" id="lmsCopyTempPwdBtn" onclick="window.__copyLmsTempPwd()" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:text-indigo-600 hover:border-indigo-300 transition shrink-0">복사</button>
+                </div>
+                <div id="lmsResetPwdEmailStatus" class="hidden"></div>
+                <p class="text-[11px] text-slate-400">보안상 창을 닫으면 임시 비밀번호를 다시 확인할 수 없습니다.</p>
+                <button type="button" onclick="window.__closeLmsResetPwdModal()" class="w-full py-3 rounded-xl bg-slate-900 text-white text-sm font-bold hover:bg-indigo-600 transition">확인 및 닫기</button>
             </div>
         </div>
     </div>

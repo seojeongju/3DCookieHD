@@ -111,6 +111,38 @@ export async function sendResetPasswordEmail(
   return sendHtmlEmail(env, email, '[3DCookie HD] 비밀번호 재설정 안내', html, '이메일 발송에 실패했습니다. 본인 인증으로 재설정해 주세요.');
 }
 
+export async function sendTempPasswordEmail(
+  env: any,
+  email: string,
+  userName: string,
+  tempPassword: string,
+  loginUrl: string
+): Promise<SendEmailResult> {
+  const name = escapeHtml(userName || '수강생');
+  const pwd = escapeHtml(tempPassword);
+  const url = escapeHtml(loginUrl);
+  const html = `
+          <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px;">
+            <h2 style="color: #1e293b; margin-bottom: 16px;">안녕하세요, ${name}님</h2>
+            <p style="color: #475569; line-height: 1.7; margin-bottom: 20px;">
+              요청하신 계정 비밀번호 초기화가 완료되어 임시 비밀번호를 발급해 드립니다.
+            </p>
+            <p style="font-size: 28px; letter-spacing: 0.22em; font-weight: 800; text-align: center; background: #fffbeb; color: #b45309; border: 1px solid #fde68a; padding: 16px; border-radius: 12px; margin: 0 0 24px; font-family: monospace;">
+              ${pwd}
+            </p>
+            <p style="color: #475569; line-height: 1.7; margin-bottom: 20px;">
+              아래 로그인 화면에서 이메일과 위 임시 비밀번호로 로그인하시면, 안전한 이용을 위해 <b>새 비밀번호(6자 이상) 재설정</b> 화면이 바로 표시됩니다.
+            </p>
+            <a href="${url}" style="display: inline-block; background-color: #0284c7; color: white; padding: 14px 28px; border-radius: 8px; text-decoration: none; font-weight: bold;">
+              로그인하러 가기
+            </a>
+            <p style="color: #64748b; font-size: 12px; margin-top: 24px; word-break: break-all;">${url}</p>
+            <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 32px 0;">
+            <p style="color: #94a3b8; font-size: 12px;">본인이 요청하지 않았다면 담당 강사 또는 센터로 바로 문의해 주세요.</p>
+          </div>`;
+  return sendHtmlEmail(env, email, '[3DCookie HD] 임시 비밀번호 발급 안내', html, '이메일 발송에 실패했습니다. 임시 비밀번호를 직접 전달해 주세요.');
+}
+
 function escapeHtml(s: string): string {
   return String(s)
     .replace(/&/g, '&amp;')

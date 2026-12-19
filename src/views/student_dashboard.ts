@@ -334,8 +334,12 @@ export const studentDashboardHtml = () => `
                     document.getElementById('userName').textContent = user.name || '-';
                     document.getElementById('welcome-name').textContent = user.name || '-';
                     if (user.is_initial_login === 1 || user.is_initial_login === true) {
-                        var modalEl = document.getElementById('initialLoginModal');
-                        if (modalEl) modalEl.classList.remove('hidden');
+                        if (typeof openChangePasswordModal === 'function') {
+                            openChangePasswordModal({ forced: true });
+                        } else {
+                            var modalEl = document.getElementById('initialLoginModal');
+                            if (modalEl) modalEl.classList.remove('hidden');
+                        }
                     }
                     updateWelcomeTime();
                     setInterval(updateWelcomeTime, 1000);
@@ -2001,26 +2005,23 @@ export const studentDashboardHtml = () => `
         </div>
     </div>
     
-    <!-- 초기 비밀번호 변경 권고 모달 -->
+    <!-- 임시 비밀번호 재설정 필수 안내 모달 (폴백용) -->
     <div id="initialLoginModal" class="fixed inset-0 bg-slate-900/80 backdrop-blur-md hidden z-[80] flex items-center justify-center p-4">
         <div class="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-md border border-slate-200/60 overflow-hidden animate-fade-in">
             <div class="px-8 py-10 text-center">
                 <div class="w-20 h-20 bg-amber-50 rounded-3xl flex items-center justify-center text-amber-500 mx-auto mb-6 shadow-sm border border-amber-100">
                     <i class="fas fa-shield-halved text-3xl"></i>
                 </div>
-                <h3 class="text-2xl font-black text-slate-900 mb-3 tracking-tight">비밀번호 변경 안내</h3>
+                <h3 class="text-2xl font-black text-slate-900 mb-3 tracking-tight">새 비밀번호 재설정 필요</h3>
                 <p class="text-slate-500 font-medium mb-8 leading-relaxed">
-                    현재 초기 비밀번호(전화번호 뒷자리)를 사용 중입니다.<br>
-                    안전을 위해 새로운 비밀번호로 변경하시는 것을 권장합니다.
+                    현재 임시 비밀번호로 로그인하셨습니다.<br>
+                    안전을 위해 새 비밀번호(6자 이상)로 재설정해 주세요.
                 </p>
                 
                 <div class="flex flex-col gap-3">
-                    <button onclick="closeInitialModal(); typeof openChangePasswordModal==='function'&&openChangePasswordModal();" class="w-full py-4 bg-sky-600 text-white rounded-2xl font-black text-sm uppercase tracking-widest shadow-lg shadow-sky-100 hover:bg-slate-900 transition flex items-center justify-center gap-2">
+                    <button onclick="document.getElementById('initialLoginModal').classList.add('hidden'); typeof openChangePasswordModal==='function'&&openChangePasswordModal({ forced: true });" class="w-full py-4 bg-sky-600 text-white rounded-2xl font-black text-sm uppercase tracking-widest shadow-lg shadow-sky-100 hover:bg-slate-900 transition flex items-center justify-center gap-2">
                         <i class="fas fa-key"></i>
-                        지금 비밀번호 변경하기
-                    </button>
-                    <button onclick="closeInitialModal()" class="w-full py-4 border border-slate-200 text-slate-500 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-slate-50 transition">
-                        다음에 변경하기 (현재 비번 계속 사용)
+                        지금 비밀번호 재설정하기
                     </button>
                 </div>
                 
