@@ -1324,7 +1324,9 @@ export const studentClassroomHtml = (sessionId: string) => `
             }
             const mineRes = await fetch('/api/posts?category=review&mine=1&limit=50', { headers: authHeaders() });
             const mineJson = await mineRes.json();
-            const mine = (mineJson.data || []).filter(function(r) { return Number(r.course_id) === Number(courseId); });
+            const mine = (mineJson.data || []).filter(function(r) {
+                return Number(r.session_id) === Number(sessionId) || (!r.session_id && Number(r.course_id) === Number(courseId));
+            });
             if (mine.length) {
                 html += '<div class="space-y-3">' + mine.map(function(r) {
                     return '<div class="bento-card rounded-[1.75rem] border border-slate-200/60 bg-white p-5"><p class="text-[10px] font-black text-sky-600 mb-1">내 후기 · ' + (r.status === 'published' ? '공개' : '승인 대기') + '</p><h3 class="font-black">' + esc(r.title) + '</h3><p class="text-sm text-slate-600 mt-2 whitespace-pre-wrap">' + esc(r.content) + '</p></div>';

@@ -182,6 +182,8 @@ app.get('/', async (c) => {
     const base = `
       FROM posts p
       LEFT JOIN users u ON p.author_id = u.id
+      LEFT JOIN course_sessions cs ON p.session_id = cs.id
+      LEFT JOIN approved_courses ac_s ON cs.approved_course_id = ac_s.id
       LEFT JOIN courses c ON p.course_id = c.id
       LEFT JOIN approved_courses ac ON p.course_id = ac.id
       WHERE 1=1
@@ -272,7 +274,14 @@ app.get('/', async (c) => {
     const dataQuery = `
       SELECT p.*, COALESCE(u.name, p.author_name) as author_name,
       (SELECT COUNT(*) FROM comments WHERE post_id = p.id) as comment_count,
-      COALESCE(c.title, ac.name) as course_title
+      CASE
+        WHEN cs.id IS NOT NULL THEN (
+          COALESCE(ac_s.name, '')
+          || CASE WHEN cs.session_number IS NOT NULL THEN ' (' || cs.session_number || '회차)' ELSE '' END
+          || CASE WHEN cs.session_name IS NOT NULL AND TRIM(cs.session_name) <> '' THEN ' - ' || TRIM(cs.session_name) ELSE '' END
+        )
+        ELSE COALESCE(c.title, ac.name)
+      END as course_title
       ${base}${whereSql}
       ORDER BY p.pinned DESC, ${
         sort === 'created_at' ? 'p.created_at'
@@ -663,30 +672,65 @@ app.post('/', async (c) => {
     const resolvedSubCategory =
       cat === 'qna' && qnaSubCategory ? qnaSubCategory : (bodySubCategory != null ? String(bodySubCategory) : null);
 
-    // 리뷰 특정 처리 (작성자 확정 후 중복·수강 검증)
+    // 리뷰 특정 처리 (회차 session_id 우선 해석, 작성자 확정 후 중복·수강 검증)
+    let resolvedCourseId: number | null = course_id != null && String(course_id).trim() !== '' ? Number(course_id) : null;
+    let resolvedSessionId: number | null = session_id != null && String(session_id).trim() !== '' ? Number(session_id) : null;
+    if (resolvedSessionId != null && (!Number.isFinite(resolvedSessionId) || resolvedSessionId < 1)) {
+      resolvedSessionId = null;
+    }
+
     if (cat === 'review') {
-      if (!course_id || !rating) {
+      if (resolvedSessionId != null) {
+        const sessionRow = await DB.prepare(
+          'SELECT id, approved_course_id, lms_course_id FROM course_sessions WHERE id = ?'
+        ).bind(resolvedSessionId).first<{ id: number; approved_course_id: number | null; lms_course_id: number | null }>();
+        if (sessionRow) {
+          resolvedSessionId = Number(sessionRow.id);
+          resolvedCourseId = Number(sessionRow.lms_course_id || sessionRow.approved_course_id || resolvedCourseId || 0) || null;
+        } else {
+          resolvedSessionId = null;
+        }
+      }
+
+      if (!resolvedCourseId || !rating) {
         return c.json({ success: false, error: '과정 ID와 평점은 필수입니다' }, 400);
       }
       if (rating < 1 || rating > 5) {
         return c.json({ success: false, error: '평점은 1-5 사이여야 합니다' }, 400);
       }
-      const existing = await DB.prepare('SELECT id FROM posts WHERE category = ? AND author_id = ? AND course_id = ?').bind('review', finalAuthorId, course_id).first();
+      const existing = resolvedSessionId != null
+        ? await DB.prepare(
+          'SELECT id FROM posts WHERE category = ? AND author_id = ? AND (session_id = ? OR (session_id IS NULL AND course_id = ?))'
+        ).bind('review', finalAuthorId, resolvedSessionId, resolvedCourseId).first()
+        : await DB.prepare(
+          'SELECT id FROM posts WHERE category = ? AND author_id = ? AND course_id = ?'
+        ).bind('review', finalAuthorId, resolvedCourseId).first();
       if (existing) {
         return c.json({ success: false, error: '해당 작성자는 이 과정에 이미 리뷰가 있습니다' }, 400);
       }
 
       if (!user || user.role !== 'admin') {
-        const legacyOk = await DB.prepare(`
-          SELECT 1 as ok FROM enrollments
-          WHERE user_id = ? AND course_id = ? AND status = 'approved'
-        `).bind(finalAuthorId, Number(course_id)).first<{ ok: number }>();
-        const hrdOk = await DB.prepare(`
-          SELECT 1 as ok FROM course_session_enrollments e
-          INNER JOIN course_sessions s ON e.session_id = s.id
-          WHERE e.user_id = ? AND s.approved_course_id = ? AND e.status IN ('approved', 'enrolled', 'completed')
-        `).bind(finalAuthorId, Number(course_id)).first<{ ok: number }>();
-        if (!legacyOk && !hrdOk) {
+        let hasEnrollment = false;
+        if (resolvedSessionId != null) {
+          const sesOk = await DB.prepare(`
+            SELECT 1 as ok FROM course_session_enrollments
+            WHERE user_id = ? AND session_id = ? AND status IN ('approved', 'enrolled', 'completed')
+          `).bind(finalAuthorId, resolvedSessionId).first<{ ok: number }>();
+          hasEnrollment = Boolean(sesOk);
+        } else {
+          const legacyOk = await DB.prepare(`
+            SELECT 1 as ok FROM enrollments
+            WHERE user_id = ? AND course_id = ? AND status IN ('approved', 'completed')
+          `).bind(finalAuthorId, resolvedCourseId).first<{ ok: number }>();
+          const hrdOk = await DB.prepare(`
+            SELECT 1 as ok FROM course_session_enrollments e
+            INNER JOIN course_sessions s ON e.session_id = s.id
+            WHERE e.user_id = ? AND (s.approved_course_id = ? OR s.lms_course_id = ?)
+              AND e.status IN ('approved', 'enrolled', 'completed')
+          `).bind(finalAuthorId, resolvedCourseId, resolvedCourseId).first<{ ok: number }>();
+          hasEnrollment = Boolean(legacyOk || hrdOk);
+        }
+        if (!hasEnrollment) {
           return c.json({ success: false, error: '해당 과정의 승인된 수강 등록이 있어야 후기를 작성할 수 있습니다' }, 403);
         }
       }
@@ -831,8 +875,8 @@ app.post('/', async (c) => {
       videosJson,
       pin ? 1 : 0,
       st,
-      course_id || null,
-      session_id || null,
+      resolvedCourseId || null,
+      resolvedSessionId || null,
       enrollment_id || null,
       rating != null ? Number(rating) : null,
       content_url || null,
@@ -840,8 +884,8 @@ app.post('/', async (c) => {
       (created_at && user?.role === 'admin') ? created_at : new Date().toISOString().replace('T', ' ').substring(0, 19)
     ).run();
 
-    if (cat === 'review' && course_id) {
-      await updateCourseRating(DB, Number(course_id));
+    if (cat === 'review' && resolvedCourseId) {
+      await updateCourseRating(DB, resolvedCourseId);
     }
 
     const newPostId = Number(result.meta.last_row_id);

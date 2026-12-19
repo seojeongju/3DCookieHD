@@ -2082,9 +2082,18 @@ app.get('/reviews', async (c) => {
                 SELECT p.id, p.title, p.content,
                        COALESCE(u.name, p.author_name) as author_name,
                        p.rating, p.created_at,
-                       COALESCE(c.title, ac.name) as course_title
+                       CASE
+                         WHEN cs.id IS NOT NULL THEN (
+                           COALESCE(ac_s.name, '')
+                           || CASE WHEN cs.session_number IS NOT NULL THEN ' (' || cs.session_number || '회차)' ELSE '' END
+                           || CASE WHEN cs.session_name IS NOT NULL AND TRIM(cs.session_name) <> '' THEN ' - ' || TRIM(cs.session_name) ELSE '' END
+                         )
+                         ELSE COALESCE(c.title, ac.name)
+                       END as course_title
                 FROM posts p
                 LEFT JOIN users u ON p.author_id = u.id
+                LEFT JOIN course_sessions cs ON p.session_id = cs.id
+                LEFT JOIN approved_courses ac_s ON cs.approved_course_id = ac_s.id
                 LEFT JOIN courses c ON p.course_id = c.id
                 LEFT JOIN approved_courses ac ON p.course_id = ac.id
                 WHERE p.category = 'review' AND p.status = 'published' AND p.author_id IS NOT NULL

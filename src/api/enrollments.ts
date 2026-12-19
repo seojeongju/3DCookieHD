@@ -40,6 +40,9 @@ app.get('/', authMiddleware, async (c) => {
           e.id,
           e.user_id,
           e.course_id,
+          NULL as session_id,
+          NULL as approved_course_id,
+          NULL as lms_course_id,
           e.status,
           e.enrolled_at,
           u.name as user_name,
@@ -69,7 +72,10 @@ app.get('/', authMiddleware, async (c) => {
         SELECT
           cse.id,
           cse.user_id,
-          cs.approved_course_id as course_id,
+          COALESCE(cs.lms_course_id, cs.approved_course_id) as course_id,
+          cs.id as session_id,
+          cs.approved_course_id as approved_course_id,
+          cs.lms_course_id as lms_course_id,
           CASE
             WHEN cse.status = 'enrolled' THEN 'approved'
             ELSE cse.status

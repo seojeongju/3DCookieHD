@@ -101,8 +101,10 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
                 </div>
                 <div>
                     <label class="block text-xs font-black text-sky-600 uppercase tracking-widest mb-2">과정 *</label>
-                    <input type="number" name="course_id" id="reviewCourseId" required min="1" class="w-full px-4 py-3 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-sky-100 outline-none font-mono text-sm" placeholder="과정 ID (courses 또는 승인과정 id)">
-                    <p class="text-[11px] text-slate-500 mt-1">작성자 수강과정의 과정선택 버튼을 누르면 과정 ID가 자동 입력됩니다. 필요 시 직접 수정할 수 있습니다.</p>
+                    <input type="hidden" name="session_id" id="reviewSessionId" value="">
+                    <p id="reviewSelectedCourseLabel" class="hidden text-xs font-bold text-sky-700 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 mb-2"></p>
+                    <input type="number" name="course_id" id="reviewCourseId" required min="1" class="w-full px-4 py-3 border border-slate-200 rounded-2xl focus:ring-4 focus:ring-sky-100 outline-none font-mono text-sm" placeholder="과정 ID (LMS courses.id 우선)">
+                    <p class="text-[11px] text-slate-500 mt-1">작성자 수강과정의 과정선택 버튼을 누르면 회차(session_id)와 과정 ID가 함께 자동 입력됩니다. 필요 시 직접 수정할 수 있습니다.</p>
                 </div>
                 <div>
                     <label class="block text-xs font-black text-sky-600 uppercase tracking-widest mb-2">평점 *</label>
@@ -190,17 +192,42 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
             return st === 'approved' || st === 'enrolled' || st === 'completed';
         }
 
-        function setCourseFromAuthorCourse(courseIdRaw) {
+        function clearSelectedCourseMeta() {
+            const sidInput = document.getElementById('reviewSessionId');
+            if (sidInput) sidInput.value = '';
+            const labelEl = document.getElementById('reviewSelectedCourseLabel');
+            if (labelEl) {
+                labelEl.textContent = '';
+                labelEl.classList.add('hidden');
+            }
+        }
+
+        function setCourseFromAuthorCourse(courseIdRaw, sessionIdRaw, encodedCourseTitle) {
             const courseId = parseInt(courseIdRaw, 10);
             if (!courseId) return;
             const courseIdInput = document.getElementById('reviewCourseId');
             if (courseIdInput) courseIdInput.value = String(courseId);
+            const sessionId = parseInt(sessionIdRaw, 10);
+            const sidInput = document.getElementById('reviewSessionId');
+            if (sidInput) sidInput.value = sessionId > 0 ? String(sessionId) : '';
+            const titleText = decodeURIComponent(encodedCourseTitle || '');
+            const labelEl = document.getElementById('reviewSelectedCourseLabel');
+            if (labelEl) {
+                if (titleText) {
+                    labelEl.textContent = '선택됨: ' + titleText + (sessionId > 0 ? ' (회차 #' + sessionId + ')' : '');
+                    labelEl.classList.remove('hidden');
+                } else {
+                    labelEl.textContent = '';
+                    labelEl.classList.add('hidden');
+                }
+            }
         }
 
         function openReviewCreateModal() {
             document.getElementById('reviewCreateModal').classList.remove('hidden');
             document.getElementById('reviewCreateModal').classList.add('flex');
             document.getElementById('reviewAuthorName').value = '';
+            clearSelectedCourseMeta();
             renderSelectedAuthorCourses([]);
         }
 
@@ -286,8 +313,10 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
             list.innerHTML = rows.map(function(r) {
                 const st = enrollmentStatusLabel(r.status);
                 const selectable = isCourseSelectableByEnrollmentStatus(r.status);
-                const title = escapeHtml(r.course_title || ('과정 #' + (r.course_id || '')));
+                const rawTitle = String(r.course_title || ('과정 #' + (r.course_id || '')));
+                const title = escapeHtml(rawTitle);
                 const courseId = Number(r.course_id || 0);
+                const sessionId = Number(r.session_id || 0);
                 const enrolledAt = r.enrolled_at ? escapeHtml(new Date(r.enrolled_at).toLocaleDateString('ko-KR')) : '';
                 return '<li class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2">' +
                     '<div class="min-w-0 flex-1"><p class="font-semibold text-slate-800 truncate">' + title + '</p>' +
@@ -295,14 +324,16 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
                     '<div class="flex items-center gap-1.5">' +
                     '<span class="px-2 py-1 rounded-full text-[11px] font-bold whitespace-nowrap ' + st.cls + '">' + st.text + '</span>' +
                     (selectable
-                        ? '<button type="button" data-course-pick="1" data-course-id="' + courseId + '" class="px-2 py-1 rounded-lg border border-sky-200 text-sky-700 bg-sky-50 hover:bg-sky-100 text-[11px] font-bold whitespace-nowrap">과정선택</button>'
+                        ? '<button type="button" data-course-pick="1" data-course-id="' + courseId + '" data-session-id="' + (sessionId > 0 ? sessionId : '') + '" data-course-title="' + encodeURIComponent(rawTitle) + '" class="px-2 py-1 rounded-lg border border-sky-200 text-sky-700 bg-sky-50 hover:bg-sky-100 text-[11px] font-bold whitespace-nowrap">과정선택</button>'
                         : '<span class="px-2 py-1 rounded-lg border border-slate-200 text-slate-400 bg-slate-50 text-[11px] font-bold whitespace-nowrap">선택불가</span>') +
                     '</div></li>';
             }).join('');
             list.querySelectorAll('[data-course-pick="1"]').forEach(function(btn) {
                 btn.addEventListener('click', function() {
                     const courseId = btn.getAttribute('data-course-id') || '';
-                    setCourseFromAuthorCourse(courseId);
+                    const sessionId = btn.getAttribute('data-session-id') || '';
+                    const encodedTitle = btn.getAttribute('data-course-title') || '';
+                    setCourseFromAuthorCourse(courseId, sessionId, encodedTitle);
                 });
             });
         }
@@ -340,6 +371,12 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
                 });
                 authorManual.addEventListener('blur', function() {
                     loadSelectedAuthorCourses(authorManual.value);
+                });
+            }
+            const courseManual = document.getElementById('reviewCourseId');
+            if (courseManual) {
+                courseManual.addEventListener('input', function() {
+                    clearSelectedCourseMeta();
                 });
             }
             const finderKeyword = document.getElementById('authorFinderKeyword');
@@ -502,6 +539,8 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
             }
             const authorId = parseInt(document.getElementById('reviewAuthorId').value, 10);
             const courseId = parseInt(document.getElementById('reviewCourseId').value, 10);
+            const sessionIdRaw = parseInt((document.getElementById('reviewSessionId') || {}).value, 10);
+            const sessionId = sessionIdRaw > 0 ? sessionIdRaw : null;
             const rating = parseInt(document.getElementById('reviewRating').value, 10);
             const title = (document.querySelector('#reviewCreateForm [name="title"]').value || '').trim();
             const content = (document.querySelector('#reviewCreateForm [name="content"]').value || '').trim();
@@ -518,6 +557,7 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
                         category: 'review',
                         author_id: authorId,
                         course_id: courseId,
+                        session_id: sessionId,
                         rating: rating,
                         title: title,
                         content: content,
@@ -530,6 +570,7 @@ export const adminReviewsListHtml = (sidebar: string | null = null) => `
                     closeReviewCreateModal();
                     document.getElementById('reviewCreateForm').reset();
                     document.getElementById('reviewAuthorName').value = '';
+                    clearSelectedCourseMeta();
                     renderSelectedAuthorCourses([]);
                     loadReviews(1);
                 } else {
