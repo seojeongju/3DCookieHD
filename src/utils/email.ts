@@ -2,7 +2,7 @@
  * 이메일 / 트랜잭션 메일 발송
  */
 
-export type SendEmailResult = { ok: boolean; error?: string; simulated?: boolean };
+export type SendEmailResult = { ok: boolean; error?: string; simulated?: boolean; status?: number; detail?: string };
 
 async function sendHtmlEmail(
   env: any,
@@ -14,8 +14,9 @@ async function sendHtmlEmail(
   const apiKey = env.RESEND_API_KEY;
   if (!apiKey) {
     console.warn('[email] RESEND_API_KEY 없음 — 발송 불가');
-    return { ok: false, error: failHint, simulated: true };
+    return { ok: false, error: '이메일 API 키(RESEND_API_KEY)가 설정되지 않았습니다.', simulated: true };
   }
+  const fromAddr = env.MAIL_FROM || '와우쓰리디 홍대센터 <noreply@wow3dp.co.kr>';
   try {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -24,7 +25,7 @@ async function sendHtmlEmail(
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        from: env.MAIL_FROM || '3DCookie HD <noreply@3dcookiehd.com>',
+        from: fromAddr,
         to: [to],
         subject,
         html,
@@ -39,7 +40,17 @@ async function sendHtmlEmail(
       detail = await response.text().catch(() => '');
     }
     console.error('[email] Resend failed', response.status, detail);
-    return { ok: false, error: failHint };
+    let friendly = failHint;
+    if (/domain.*not verified|verify.*domain/i.test(detail)) {
+      friendly = `발신 주소(${fromAddr})의 도메인이 Resend에 인증되지 않아 발송이 차단되었습니다. Resend(resend.com/domains)에서 도메인 인증을 확인해 주세요.`;
+    } else if (/only send testing emails|verify a domain/i.test(detail)) {
+      friendly = `Resend 테스트 모드에서는 본인 계정 이메일로만 발송됩니다. Resend(resend.com/domains)에서 발신 주소(${fromAddr})의 도메인 인증을 확인해 주세요.`;
+    } else if (response.status === 401 || /api key.*invalid/i.test(detail)) {
+      friendly = 'RESEND_API_KEY가 유효하지 않습니다. Cloudflare Pages 시크릿을 확인해 주세요.';
+    } else if (detail) {
+      friendly = `${failHint} (${detail})`;
+    }
+    return { ok: false, error: friendly, status: response.status, detail };
   } catch (error) {
     console.error('[email] send exception', error);
     return { ok: false, error: failHint };

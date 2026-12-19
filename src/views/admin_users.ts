@@ -472,7 +472,7 @@ export const adminUsersHtml = (activeMenu: string = 'users') => `
                                 </div>
 
                                 <label class="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer hover:bg-sky-50/50 transition">
-                                    <input type="checkbox" id="resetSendEmailCheck" class="w-4 h-4 accent-sky-600 rounded">
+                                    <input type="checkbox" id="resetSendEmailCheck" \${user.email && String(user.email).includes('@') ? 'checked' : ''} class="w-4 h-4 accent-sky-600 rounded">
                                     <span class="text-xs font-bold text-slate-700">발급된 임시 비밀번호를 회원 이메일로 함께 발송</span>
                                 </label>
 
