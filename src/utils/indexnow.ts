@@ -4,14 +4,30 @@
  */
 
 export const DEFAULT_INDEXNOW_KEY = 'w3dcookiehd2026indexnowkey898280';
-const INDEXNOW_ENDPOINT = 'https://api.indexnow.org/indexnow';
+const INDEXNOW_ENDPOINTS: ReadonlyArray<{ name: string; url: string }> = [
+    { name: 'naver', url: 'https://searchadvisor.naver.com/indexnow' },
+    { name: 'bing', url: 'https://www.bing.com/indexnow' },
+    { name: 'indexnow', url: 'https://api.indexnow.org/indexnow' },
+    { name: 'yandex', url: 'https://yandex.com/indexnow' },
+];
 const MAX_URLS_PER_REQUEST = 100;
-const REQUEST_TIMEOUT_MS = 5000;
+const REQUEST_TIMEOUT_MS = 4500;
+
+export type IndexNowAttempt = {
+    engine: string;
+    endpoint: string;
+    status: number;
+    ok: boolean;
+    error?: string;
+};
 
 export type IndexNowSubmitResult = {
     ok: boolean;
     status: number;
     submittedCount: number;
+    engine?: string;
+    endpoint?: string;
+    attempts?: IndexNowAttempt[];
     error?: string;
 };
 
@@ -108,32 +124,77 @@ export async function submitIndexNow(
             return { ok: false, status: 0, submittedCount: 0, error: 'empty_urls' };
         }
 
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-        try {
-            const response = await fetch(INDEXNOW_ENDPOINT, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json; charset=utf-8',
-                },
-                body: JSON.stringify({
-                    host: parsedOrigin.host,
-                    key: cleanKey,
-                    keyLocation: `${base}/${cleanKey}.txt`,
-                    urlList,
-                }),
-                signal: controller.signal,
-            });
-            const ok = response.status >= 200 && response.status < 300;
-            return {
-                ok,
-                status: response.status,
-                submittedCount: ok ? urlList.length : 0,
-                ...(ok ? {} : { error: `http_${response.status}` }),
-            };
-        } finally {
-            clearTimeout(timer);
+        const payloadBody = JSON.stringify({
+            host: parsedOrigin.host,
+            key: cleanKey,
+            keyLocation: `${base}/${cleanKey}.txt`,
+            urlList,
+        });
+
+        const attempts: IndexNowAttempt[] = [];
+        let lastStatus = 0;
+        let lastError = 'all_endpoints_failed';
+        let saw429 = false;
+
+        for (const ep of INDEXNOW_ENDPOINTS) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+            try {
+                const response = await fetch(ep.url, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json; charset=utf-8',
+                        'User-Agent': '3DCookieHD-IndexNow/1.0 (+https://3dcookiehd.com)',
+                    },
+                    body: payloadBody,
+                    signal: controller.signal,
+                });
+                const ok = response.status >= 200 && response.status < 300;
+                attempts.push({
+                    engine: ep.name,
+                    endpoint: ep.url,
+                    status: response.status,
+                    ok,
+                    ...(ok ? {} : { error: `http_${response.status}` }),
+                });
+                if (ok) {
+                    return {
+                        ok: true,
+                        status: response.status,
+                        submittedCount: urlList.length,
+                        engine: ep.name,
+                        endpoint: ep.url,
+                        attempts,
+                    };
+                }
+                if (response.status === 429) {
+                    saw429 = true;
+                }
+                lastStatus = response.status;
+                lastError = `http_${response.status}`;
+            } catch (err) {
+                const message = err instanceof Error ? err.message : String(err);
+                attempts.push({
+                    engine: ep.name,
+                    endpoint: ep.url,
+                    status: 0,
+                    ok: false,
+                    error: message,
+                });
+                lastStatus = 0;
+                lastError = message;
+            } finally {
+                clearTimeout(timer);
+            }
         }
+
+        return {
+            ok: false,
+            status: saw429 ? 429 : lastStatus,
+            submittedCount: 0,
+            attempts,
+            error: saw429 ? 'http_429' : lastError,
+        };
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         return { ok: false, status: 0, submittedCount: 0, error: message };

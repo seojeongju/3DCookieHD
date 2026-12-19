@@ -86,7 +86,7 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
                                 <button type="button" id="btnIndexNowCore" onclick="submitIndexNowReq('core')" class="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-black shadow-sm transition inline-flex items-center gap-2">
                                     <i class="fas fa-bolt"></i> 핵심 URL 전체 색인 요청
                                 </button>
-                                <span class="text-xs text-slate-500">정적·가이드 + 활성 회차 최대 30건 + RSS/사이트맵</span>
+                                <span class="text-xs text-slate-500">정적·가이드 + 활성 회차 최대 30건 (네이버→Bing→IndexNow→Yandex 자동 폴백)</span>
                             </div>
                             <div class="pt-3 border-t border-slate-100 space-y-2">
                                 <label for="customIndexNowUrls" class="block text-xs font-bold text-slate-700">개별 URL 직접 제출 (줄바꿈 구분)</label>
@@ -240,7 +240,16 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
 
                 var log = d.lastIndexNowLog;
                 if (log && log.timestamp) {
-                    var statusLabel = log.ok ? '성공 (' + (log.submittedCount || 0) + '건)' : (log.error === 'skipped_non_production' ? '로컬 스킵' : '실패 (' + (log.error || log.status) + ')');
+                    var statusLabel;
+                    if (log.ok) {
+                        statusLabel = '성공 (' + (log.submittedCount || 0) + '건' + (log.engine ? ' · ' + log.engine : '') + ')';
+                    } else if (log.error === 'skipped_non_production') {
+                        statusLabel = '로컬 스킵';
+                    } else if (Number(log.status) === 429 || log.error === 'http_429') {
+                        statusLabel = '일시 제한 (429)';
+                    } else {
+                        statusLabel = '실패 (' + (log.error || log.status) + ')';
+                    }
                     document.getElementById('kpiIndexNowStatus').textContent = statusLabel;
                     document.getElementById('kpiIndexNowTime').textContent = new Date(log.timestamp).toLocaleString('ko-KR');
                 }
@@ -345,8 +354,55 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
             }
         }
 
+        function renderIndexNowResult(box, data) {
+            var d = data || {};
+            var isOk = Boolean(d.ok);
+            var is429 = Number(d.status) === 429 || d.error === 'http_429';
+            var bannerHtml = '';
+            if (isOk) {
+                bannerHtml = '<div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-emerald-800 font-sans">'
+                    + '<div class="font-black text-xs">성공 · ' + escText(d.submittedCount || 0) + '건 제출 완료 (엔진: ' + escText(d.engine || '-') + ', HTTP ' + escText(d.status) + ')</div>'
+                    + '<div class="text-[11px] text-emerald-700 mt-0.5">IndexNow 연합 프로토콜을 통해 네이버·Bing·Yandex 등 참여 검색엔진에 자동 공유됩니다.</div>'
+                    + '</div>';
+            } else if (is429) {
+                bannerHtml = '<div class="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-amber-900 font-sans">'
+                    + '<div class="font-black text-xs">일시 요청 제한 (HTTP 429) · 모든 엔드포인트 제한 감지</div>'
+                    + '<div class="text-[11px] text-amber-800 mt-1 space-y-0.5">'
+                    + '<div>Cloudflare Workers 공용 송신 IP의 일시적인 요청 제한으로 인해 거절되었습니다. (키 파일 오류 아님)</div>'
+                    + '<div>• 1~2분 후 다시 시도하거나, 개별 URL 입력란에 신규/변경 URL만 소량 제출해 보세요.</div>'
+                    + '<div>• Cloudflare 대시보드 &gt; <strong>Caching &gt; Configuration &gt; Crawler Hints</strong> 활성화 시 엣지 단에서 자동 통보됩니다.</div>'
+                    + '</div></div>';
+            } else {
+                bannerHtml = '<div class="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-rose-800 font-sans">'
+                    + '<div class="font-black text-xs">제출 실패 (' + escText(d.error || ('HTTP ' + d.status)) + ')</div>'
+                    + '</div>';
+            }
+
+            var attempts = Array.isArray(d.attempts) ? d.attempts : [];
+            var badgesHtml = '';
+            if (attempts.length) {
+                badgesHtml = '<div class="flex flex-wrap gap-1.5 mt-2.5 font-sans">'
+                    + attempts.map(function(a) {
+                        var cls = a.ok
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                            : (Number(a.status) === 429 ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-rose-100 text-rose-800 border-rose-200');
+                        var label = a.ok ? ('HTTP ' + a.status) : (a.error || ('HTTP ' + a.status));
+                        return '<span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ' + cls + '">'
+                            + escText(a.engine) + ': ' + escText(label) + '</span>';
+                    }).join('')
+                    + '</div>';
+            }
+
+            box.innerHTML = bannerHtml + badgesHtml
+                + '<pre class="mt-2.5 p-2.5 rounded-xl bg-white border border-slate-200 overflow-x-auto text-[11px] leading-relaxed text-slate-600">'
+                + escText(JSON.stringify(d, null, 2))
+                + '</pre>';
+        }
+
         async function submitIndexNowReq(mode) {
             var box = document.getElementById('indexNowResultBox');
+            var btnCore = document.getElementById('btnIndexNowCore');
+            var btnCustom = document.getElementById('btnIndexNowCustom');
             var payload = { mode: mode };
             if (mode === 'custom') {
                 var raw = (document.getElementById('customIndexNowUrls').value || '').trim();
@@ -357,8 +413,12 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
                 }
                 payload.urls = urls;
             }
+            if (btnCore) btnCore.disabled = true;
+            if (btnCustom) btnCustom.disabled = true;
+            if (btnCore) btnCore.classList.add('opacity-60', 'cursor-not-allowed');
+            if (btnCustom) btnCustom.classList.add('opacity-60', 'cursor-not-allowed');
             box.classList.remove('hidden');
-            box.textContent = 'IndexNow 전송 중...';
+            box.textContent = 'IndexNow 전송 중... (네이버 → Bing → IndexNow → Yandex 순차 시도)';
             try {
                 var res = await fetch('/api/admin/seo/indexnow', {
                     method: 'POST',
@@ -370,10 +430,15 @@ export const adminSeoHtml = (sidebarHtml?: string) => `
                     box.textContent = '실패: ' + (json.error || res.status);
                     return;
                 }
-                box.textContent = JSON.stringify(json.data, null, 2);
+                renderIndexNowResult(box, json.data);
                 loadSeoOverview();
             } catch (e) {
                 box.textContent = '요청 오류: ' + (e && e.message ? e.message : e);
+            } finally {
+                if (btnCore) btnCore.disabled = false;
+                if (btnCustom) btnCustom.disabled = false;
+                if (btnCore) btnCore.classList.remove('opacity-60', 'cursor-not-allowed');
+                if (btnCustom) btnCustom.classList.remove('opacity-60', 'cursor-not-allowed');
             }
         }
 

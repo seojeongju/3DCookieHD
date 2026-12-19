@@ -245,7 +245,7 @@ seoAdmin.post('/indexnow', async (c) => {
                 return c.json({ success: false, error: '제출할 URL을 1개 이상 입력해 주세요.' }, 400);
             }
         } else {
-            targetUrls = [...PUBLIC_PATHS, '/rss.xml', '/sitemap.xml'];
+            targetUrls = [...PUBLIC_PATHS];
             try {
                 const sRes = await c.env.DB.prepare(`
                     SELECT s.id FROM course_sessions s
@@ -269,6 +269,9 @@ seoAdmin.post('/indexnow', async (c) => {
             submittedCount: result.submittedCount,
             status: result.status,
             ok: result.ok,
+            engine: result.engine || null,
+            endpoint: result.endpoint || null,
+            attempts: result.attempts || [],
             error: result.error || null,
         };
 
